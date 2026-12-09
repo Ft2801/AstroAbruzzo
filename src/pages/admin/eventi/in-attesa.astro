@@ -1,0 +1,368 @@
+---
+/*
+  Pagina /admin/eventi/in-attesa
+  
+  Il super_admin vede tutti gli eventi in attesa.
+  Il moderatore_gruppo vede solo quelli del proprio gruppo.
+*/
+
+import LayoutBase from "@/layouts/LayoutBase.astro";
+import { requireAuth, haRuolo } from "@/lib/auth";
+import { trovaEventiInAttesa } from "@/lib/db";
+
+const base = import.meta.env.BASE_URL === "/" ? "" : import.meta.env.BASE_URL;
+
+const account = requireAuth(Astro.locals);
+
+const isSuperAdmin = haRuolo(account, "super_admin");
+const isModeratore = account.ruolo === "moderatore_gruppo" || account.ruolo === "referente_principale";
+
+if (!isSuperAdmin && !isModeratore) {
+  return Astro.redirect(`${base}/dashboard`);
+}
+
+const env = Astro.locals.runtime?.env;
+if (!env) return Astro.redirect(`${base}/login`);
+const db = env.DB as D1Database;
+
+// Super_admin vede tutti, moderatore solo il suo gruppo
+const filtroGruppo = isSuperAdmin ? undefined : (account.id_gruppo ?? undefined);
+const eventi = await trovaEventiInAttesa(db, filtroGruppo);
+
+const ETICHETTE_CATEGORIA: Record<string, string> = {
+  osservazione: "Osservazione",
+  conferenza: "Conferenza",
+  corso: "Corso",
+  altro: "Altro",
+};
+
+function formattaData(dataIso: string): string {
+  return new Date(dataIso).toLocaleDateString("it-IT", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+---
+
+<LayoutBase titolo="Eventi in attesa di moderazione">
+  <div class="contenitore" style="padding-block: var(--spazio-20);">
+
+    <div class="pagina-intestazione" data-anima>
+      <div>
+        <h1 class="titolo-pagina">Eventi in attesa</h1>
+        <p class="testo-secondario" style="margin-top: var(--spazio-3);">
+          {eventi.length === 0
+            ? "Nessun evento in attesa di moderazione."
+            : `${eventi.length} evento${eventi.length !== 1 ? "i" : ""} da esaminare.`}
+        </p>
+      </div>
+      <a href={`${base}/dashboard`} class="btn btn-spettro">Dashboard</a>
+    </div>
+
+    {eventi.length > 0 && (
+      <div class="eventi-lista" data-anima>
+        {eventi.map((evento) => (
+          <article class="evento-card-admin" id={`evento-${evento.id}`}>
+            <div class="evento-card-intestazione">
+              <div>
+                <div class="evento-card-meta">
+                  <span class={`badge-categoria badge-categoria-${evento.categoria}`}>
+                    {ETICHETTE_CATEGORIA[evento.categoria] ?? evento.categoria}
+                  </span>
+                  {evento.nome_gruppo && (
+                    <span class="evento-gruppo-badge">{evento.nome_gruppo}</span>
+                  )}
+                </div>
+                <h2 class="evento-card-titolo">{evento.titolo}</h2>
+                <div class="evento-card-dati">
+                  <span>{formattaData(evento.data_inizio)}</span>
+                  <span class="separatore-dati" aria-hidden="true">-</span>
+                  <span>{evento.luogo}</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="evento-card-descrizione">
+              <p>{evento.descrizione.slice(0, 300)}{evento.descrizione.length > 300 ? "..." : ""}</p>
+            </div>
+
+            <div class="evento-card-azioni">
+              <form
+                class="form-azione-inline"
+                data-azione="approva"
+                data-id={evento.id}
+                data-titolo={evento.titolo}
+              >
+                <div class="campo-form">
+                  <label class="etichetta" for={`nota-approva-${evento.id}`}>Nota (opzionale)</label>
+                  <input
+                    id={`nota-approva-${evento.id}`}
+                    type="text"
+                    class="input"
+                    name="nota"
+                    placeholder="Nota interna sull'approvazione..."
+                  />
+                </div>
+                <button type="submit" class="btn btn-primario">
+                  Approva
+                </button>
+              </form>
+
+              <form
+                class="form-azione-inline"
+                data-azione="rifiuta"
+                data-id={evento.id}
+                data-titolo={evento.titolo}
+              >
+                <div class="campo-form">
+                  <label class="etichetta" for={`nota-rifiuta-${evento.id}`}>Motivazione rifiuto (opzionale)</label>
+                  <input
+                    id={`nota-rifiuta-${evento.id}`}
+                    type="text"
+                    class="input"
+                    name="nota"
+                    placeholder="Motivazione del rifiuto..."
+                  />
+                </div>
+                <button type="submit" class="btn btn-pericolo">
+                  Rifiuta
+                </button>
+              </form>
+
+              <div
+                class="evento-feedback"
+                id={`feedback-${evento.id}`}
+                role="status"
+                aria-live="polite"
+              ></div>
+            </div>
+          </article>
+        ))}
+      </div>
+    )}
+  </div>
+</LayoutBase>
+
+<style>
+  .pagina-intestazione {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--spazio-6);
+    margin-bottom: var(--spazio-10);
+    flex-wrap: wrap;
+  }
+
+  .eventi-lista {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spazio-6);
+  }
+
+  .evento-card-admin {
+    background-color: var(--colore-superficie);
+    border: 1px solid var(--colore-bordo);
+    border-radius: var(--raggio-xl);
+    padding: var(--spazio-8);
+    display: flex;
+    flex-direction: column;
+    gap: var(--spazio-6);
+  }
+
+  .evento-card-meta {
+    display: flex;
+    align-items: center;
+    gap: var(--spazio-3);
+    margin-bottom: var(--spazio-3);
+    flex-wrap: wrap;
+  }
+
+  .badge-categoria {
+    display: inline-block;
+    padding: var(--spazio-1) var(--spazio-3);
+    border-radius: var(--raggio-pieno);
+    font-size: var(--font-dimensione-xs);
+    font-weight: var(--font-peso-semibold);
+    text-transform: uppercase;
+    letter-spacing: var(--spaziatura-lettere-maiuscolo);
+  }
+
+  .badge-categoria-osservazione {
+    background-color: rgba(123, 167, 188, 0.06);
+    color: var(--colore-accento);
+    border: 1px solid rgba(123, 167, 188, 0.2);
+  }
+
+  .badge-categoria-conferenza {
+    background-color: rgba(212, 148, 58, 0.1);
+    color: var(--colore-avviso);
+    border: 1px solid rgba(212, 148, 58, 0.3);
+  }
+
+  .badge-categoria-corso {
+    background-color: rgba(76, 175, 125, 0.1);
+    color: var(--colore-successo);
+    border: 1px solid rgba(76, 175, 125, 0.3);
+  }
+
+  .badge-categoria-altro {
+    background-color: rgba(74, 85, 104, 0.2);
+    color: var(--colore-testo-secondario);
+    border: 1px solid var(--colore-bordo);
+  }
+
+  .evento-gruppo-badge {
+    font-size: var(--font-dimensione-xs);
+    color: var(--colore-testo-secondario);
+    padding: var(--spazio-1) var(--spazio-2);
+    background-color: var(--colore-superficie-elevata);
+    border-radius: var(--raggio-sm);
+  }
+
+  .evento-card-titolo {
+    font-size: var(--font-dimensione-xl);
+    font-weight: var(--font-peso-semibold);
+    color: var(--colore-testo-primario);
+    margin-bottom: var(--spazio-2);
+  }
+
+  .evento-card-dati {
+    display: flex;
+    align-items: center;
+    gap: var(--spazio-2);
+    font-size: var(--font-dimensione-sm);
+    color: var(--colore-testo-secondario);
+    flex-wrap: wrap;
+  }
+
+  .separatore-dati {
+    color: var(--colore-bordo);
+  }
+
+  .evento-card-descrizione {
+    padding: var(--spazio-4);
+    background-color: var(--colore-superficie-elevata);
+    border-radius: var(--raggio-md);
+    font-size: var(--font-dimensione-sm);
+    color: var(--colore-testo-secondario);
+    line-height: var(--altezza-riga-larga);
+  }
+
+  .evento-card-azioni {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--spazio-6);
+    padding-top: var(--spazio-6);
+    border-top: 1px solid var(--colore-bordo);
+  }
+
+  .form-azione-inline {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spazio-3);
+  }
+
+  .evento-feedback {
+    grid-column: 1 / -1;
+    font-size: var(--font-dimensione-sm);
+  }
+
+  .evento-feedback:not(:empty) {
+    padding: var(--spazio-3) var(--spazio-4);
+    border-radius: var(--raggio-md);
+    border: 1px solid;
+  }
+
+  .evento-feedback.ok {
+    background-color: rgba(76, 175, 125, 0.08);
+    border-color: rgba(76, 175, 125, 0.3);
+    color: var(--colore-successo);
+  }
+
+  .evento-feedback.errore {
+    background-color: rgba(224, 82, 82, 0.08);
+    border-color: rgba(224, 82, 82, 0.3);
+    color: var(--colore-errore-testo);
+  }
+
+  @media (max-width: 48rem) {
+    .evento-card-azioni {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>
+
+<script>
+  const base = import.meta.env.BASE_URL === "/" ? "" : import.meta.env.BASE_URL;
+
+  document.querySelectorAll<HTMLFormElement>(".form-azione-inline").forEach((form) => {
+    form.addEventListener("submit", async (evento) => {
+      evento.preventDefault();
+
+      const azione = form.dataset["azione"] as "approva" | "rifiuta";
+      const id = form.dataset["id"];
+      const titolo = form.dataset["titolo"] ?? "questo evento";
+
+      if (!id || !azione) return;
+
+      const btnSubmit = form.querySelector<HTMLButtonElement>("button[type='submit']");
+      const feedbackEl = document.getElementById(`feedback-${id}`);
+
+      if (azione === "rifiuta") {
+        const confermato = window.confirm(
+          `Stai per rifiutare l'evento "${titolo}". Continuare?`
+        );
+        if (!confermato) return;
+      }
+
+      if (btnSubmit) {
+        btnSubmit.disabled = true;
+        btnSubmit.textContent = "In corso...";
+      }
+
+      const datiForm = new FormData(form);
+      const nota = (datiForm.get("nota") as string | null)?.trim() || null;
+
+      try {
+        const risposta = await fetch(`${base}/api/admin/eventi/${id}/${azione}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ nota }),
+        });
+
+        const dati = await risposta.json() as { errore?: string };
+
+        if (risposta.ok) {
+          const card = document.getElementById(`evento-${id}`);
+          if (card) {
+            card.style.transition = "opacity 0.3s ease, transform 0.3s ease";
+            card.style.opacity = "0";
+            card.style.transform = "translateY(-8px)";
+            setTimeout(() => card.remove(), 300);
+          }
+        } else {
+          if (feedbackEl) {
+            feedbackEl.textContent = dati.errore ?? "Errore durante l'operazione.";
+            feedbackEl.className = "evento-feedback errore";
+          }
+          if (btnSubmit) {
+            btnSubmit.disabled = false;
+            btnSubmit.textContent = azione === "approva" ? "Approva" : "Rifiuta";
+          }
+        }
+      } catch {
+        if (feedbackEl) {
+          feedbackEl.textContent = "Errore di rete. Riprova.";
+          feedbackEl.className = "evento-feedback errore";
+        }
+        if (btnSubmit) {
+          btnSubmit.disabled = false;
+          btnSubmit.textContent = azione === "approva" ? "Approva" : "Rifiuta";
+        }
+      }
+    });
+  });
+</script>

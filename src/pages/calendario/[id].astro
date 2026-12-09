@@ -1,0 +1,396 @@
+---
+/*
+  Pagina di dettaglio di un singolo evento.
+  Mostra tutti i dati dell'evento incluso il gruppo organizzatore.
+
+  In modalità statica (GitHub Pages) getStaticPaths ritorna un array vuoto:
+  nessuna pagina di dettaglio viene prerenderizzata, ma la build non fallisce.
+  In modalità server (Cloudflare) getStaticPaths è ignorata e la pagina è SSR.
+
+  NOTA: gli import statici sono posizionati qui, prima di getStaticPaths,
+  perché il compilatore di Astro (@astrojs/compiler 2.13.1) genera codice
+  corrotto quando un import statico compare, nel frontmatter, dopo una
+  chiamata a "await import(...)" dinamica contenuta in una funzione.
+  Non spostare questi import dopo la definizione di getStaticPaths.
+*/
+import LayoutBase from "@/layouts/LayoutBase.astro";
+import { trovaEventoPerId } from "@/lib/db";
+import { normalizzaBaseUrl } from "@/lib/base-url";
+
+export async function getStaticPaths() {
+  if (process.env.GITHUB_PAGES !== "true") {
+    return [];
+  }
+  try {
+    const { ottieniDbStatico } = await import("@/lib/db-static");
+    const db = ottieniDbStatico();
+    
+    const query = db.prepare(`
+      SELECT e.*,
+             ac.nome as nome_creatore,
+             ac.cognome as cognome_creatore,
+             g.nome as nome_gruppo
+      FROM eventi e
+      JOIN account ac ON e.id_creatore = ac.id
+      LEFT JOIN gruppi g ON e.id_gruppo_organizzatore = g.id
+      WHERE e.stato_moderazione = 'approvato'
+    `);
+    const rows = query.all() as Record<string, unknown>[];
+    
+    return rows.map((riga) => ({
+      params: { id: String(riga.id) },
+      props: {
+        evento: {
+          id: riga.id,
+          titolo: riga.titolo,
+          descrizione: riga.descrizione,
+          data_inizio: riga.data_inizio,
+          data_fine: riga.data_fine,
+          categoria: riga.categoria,
+          luogo: riga.luogo,
+          id_gruppo_organizzatore: riga.id_gruppo_organizzatore,
+          id_creatore: riga.id_creatore,
+          stato_moderazione: riga.stato_moderazione,
+          creato_il: riga.creato_il,
+          aggiornato_il: riga.aggiornato_il,
+        },
+        nomeCreatore: `${riga.nome_creatore} ${riga.cognome_creatore}`,
+        nomeGruppo: riga.nome_gruppo,
+      },
+    }));
+  } catch (err) {
+    console.error("Errore in getStaticPaths per calendario:", err);
+    return [];
+  }
+}
+
+const base = normalizzaBaseUrl();
+
+const params = Astro.params as Record<string, string | undefined>;
+const idRaw = params.id;
+const id = idRaw ? parseInt(idRaw, 10) : NaN;
+
+if (isNaN(id) || id <= 0) {
+  return Astro.redirect(`${base}/calendario`);
+}
+
+let evento: any;
+let nomeGruppo: string | null = null;
+let nomeCreatore = "";
+
+let redirectUrl: string | null = null;
+
+if (import.meta.env.GITHUB_PAGES === "true") {
+  evento = Astro.props.evento;
+  nomeGruppo = Astro.props.nomeGruppo as string | null;
+  nomeCreatore = Astro.props.nomeCreatore as string;
+} else {
+  const env = Astro.locals.runtime?.env;
+  const db = env?.DB as D1Database;
+  evento = db ? await trovaEventoPerId(db, id) : null;
+
+  if (!evento || evento.stato_moderazione !== "approvato") {
+    redirectUrl = `${base}/calendario`;
+  } else {
+    if (evento.id_gruppo_organizzatore && db) {
+      const rigaGruppo = await db
+        .prepare(`SELECT nome FROM gruppi WHERE id = ?`)
+        .bind(evento.id_gruppo_organizzatore)
+        .first<{ nome: string }>();
+      nomeGruppo = rigaGruppo?.nome ?? null;
+    }
+
+    const rigaCreatore = db ? await db
+      .prepare(`SELECT nome, cognome FROM account WHERE id = ?`)
+      .bind(evento.id_creatore)
+      .first<{ nome: string; cognome: string }>() : null;
+
+    nomeCreatore = rigaCreatore
+      ? `${rigaCreatore.nome} ${rigaCreatore.cognome}`
+      : "Creatore sconosciuto";
+  }
+}
+
+if (redirectUrl) {
+  return Astro.redirect(redirectUrl);
+}
+
+
+const ETICHETTE_CATEGORIA: Record<string, string> = {
+  osservazione: "Osservazione astronomica",
+  conferenza: "Conferenza",
+  corso: "Corso",
+  altro: "Altro",
+};
+
+function formattaDataCompleta(dataIso: string): string {
+  return new Date(dataIso).toLocaleDateString("it-IT", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+const account = Astro.locals.account;
+---
+
+<LayoutBase
+  titolo={evento.titolo}
+  descrizione={evento.descrizione.slice(0, 160)}
+>
+  <div class="contenitore contenitore-stretto" style="padding-block: var(--spazio-20);">
+
+    <nav class="breadcrumb" aria-label="Posizione nel sito" data-anima>
+      <a href={`${base}/calendario`} class="breadcrumb-link">Calendario</a>
+      <span class="breadcrumb-separatore" aria-hidden="true">/</span>
+      <span class="breadcrumb-corrente" aria-current="page">{evento.titolo}</span>
+    </nav>
+
+    <article class="evento-dettaglio" data-anima>
+      <header class="evento-header">
+        <div class="evento-header-meta">
+          <span class={`badge-categoria badge-categoria-${evento.categoria}`}>
+            {ETICHETTE_CATEGORIA[evento.categoria] ?? evento.categoria}
+          </span>
+          {nomeGruppo && (
+            <span class="evento-header-gruppo">
+              Organizzato da{" "}
+              <a href={`${base}/gruppi/${evento.id_gruppo_organizzatore}`}>
+                {nomeGruppo}
+              </a>
+            </span>
+          )}
+        </div>
+
+        <h1 class="titolo-pagina evento-header-titolo">{evento.titolo}</h1>
+
+        <dl class="evento-header-dati">
+          <div class="evento-header-dato">
+            <dt>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 012.25-2.25h13.5A2.25 2.25 0 0121 7.5v11.25m-18 0A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75m-18 0v-7.5A2.25 2.25 0 015.25 9h13.5A2.25 2.25 0 0121 11.25v7.5" />
+              </svg>
+              <span class="sr-only">Data e ora</span>
+            </dt>
+            <dd>
+              <time datetime={evento.data_inizio}>
+                {formattaDataCompleta(evento.data_inizio)}
+              </time>
+              {evento.data_fine && (
+                <span class="evento-fine">
+                  {" "}- fino al{" "}
+                  <time datetime={evento.data_fine}>
+                    {formattaDataCompleta(evento.data_fine)}
+                  </time>
+                </span>
+              )}
+            </dd>
+          </div>
+
+          <div class="evento-header-dato">
+            <dt>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15 10.5a3 3 0 11-6 0 3 3 0 016 0z" />
+                <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1115 0z" />
+              </svg>
+              <span class="sr-only">Luogo</span>
+            </dt>
+            <dd>{evento.luogo}</dd>
+          </div>
+
+          <div class="evento-header-dato">
+            <dt>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z" />
+              </svg>
+              <span class="sr-only">Proposto da</span>
+            </dt>
+            <dd>{nomeCreatore}</dd>
+          </div>
+        </dl>
+      </header>
+
+      <div class="evento-corpo">
+        <p class="testo-corpo">{evento.descrizione}</p>
+      </div>
+
+      <footer class="evento-footer">
+        <a href={`${base}/calendario`} class="btn btn-spettro">
+          Torna al calendario
+        </a>
+        {account && (
+          <a href={`${base}/calendario/nuovo`} class="btn btn-secondario">
+            Proponi un evento
+          </a>
+        )}
+      </footer>
+    </article>
+  </div>
+</LayoutBase>
+
+<style>
+  .breadcrumb {
+    display: flex;
+    align-items: center;
+    gap: var(--spazio-2);
+    margin-bottom: var(--spazio-8);
+    font-size: var(--font-dimensione-sm);
+  }
+
+  .breadcrumb-link {
+    color: var(--colore-testo-secondario);
+    text-decoration: none;
+    transition: color var(--transizione-veloce);
+  }
+
+  .breadcrumb-link:hover {
+    color: var(--colore-testo-primario);
+  }
+
+  .breadcrumb-separatore {
+    color: var(--colore-bordo-forte);
+  }
+
+  .breadcrumb-corrente {
+    color: var(--colore-testo-primario);
+    font-weight: var(--font-peso-medio);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 15rem;
+  }
+
+  .evento-dettaglio {
+    background-color: var(--colore-superficie);
+    border: 1px solid var(--colore-bordo);
+    border-radius: var(--raggio-lg);
+    overflow: hidden;
+  }
+
+  .evento-header {
+    padding: var(--spazio-6);
+    background-color: var(--colore-superficie-elevata);
+    border-bottom: 1px solid var(--colore-bordo);
+  }
+
+  .evento-header-meta {
+    display: flex;
+    align-items: center;
+    gap: var(--spazio-4);
+    margin-bottom: var(--spazio-4);
+    flex-wrap: wrap;
+  }
+
+  .badge-categoria {
+    display: inline-block;
+    padding: var(--spazio-1) var(--spazio-3);
+    border-radius: var(--raggio-pieno);
+    font-size: var(--font-dimensione-xs);
+    font-weight: var(--font-peso-semibold);
+    text-transform: uppercase;
+    letter-spacing: var(--spaziatura-lettere-maiuscolo);
+  }
+
+  .badge-categoria-osservazione {
+    background-color: rgba(123, 167, 188, 0.06);
+    color: var(--colore-accento);
+    border: 1px solid rgba(123, 167, 188, 0.2);
+  }
+
+  .badge-categoria-conferenza {
+    background-color: rgba(212, 148, 58, 0.1);
+    color: var(--colore-avviso);
+    border: 1px solid rgba(212, 148, 58, 0.3);
+  }
+
+  .badge-categoria-corso {
+    background-color: rgba(76, 175, 125, 0.1);
+    color: var(--colore-successo);
+    border: 1px solid rgba(76, 175, 125, 0.3);
+  }
+
+  .badge-categoria-altro {
+    background-color: rgba(74, 85, 104, 0.2);
+    color: var(--colore-testo-secondario);
+    border: 1px solid var(--colore-bordo);
+  }
+
+  .evento-header-gruppo {
+    font-size: var(--font-dimensione-sm);
+    color: var(--colore-testo-secondario);
+  }
+
+  .evento-header-gruppo a {
+    color: var(--colore-testo-primario);
+    font-weight: var(--font-peso-medio);
+    text-decoration: none;
+  }
+
+  .evento-header-gruppo a:hover {
+    text-decoration: underline;
+  }
+
+  .evento-header-titolo {
+    margin-bottom: var(--spazio-6);
+  }
+
+  .evento-header-dati {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spazio-3);
+  }
+
+  .evento-header-dato {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--spazio-3);
+    font-size: var(--font-dimensione-base);
+    color: var(--colore-testo-primario);
+  }
+
+  .evento-header-dato dt svg {
+    color: var(--colore-testo-disabilitato);
+    margin-top: 0.125rem;
+  }
+
+  .evento-fine {
+    color: var(--colore-testo-secondario);
+  }
+
+  .evento-corpo {
+    padding: var(--spazio-6);
+  }
+
+  .testo-corpo {
+    font-size: var(--font-dimensione-base);
+    line-height: var(--altezza-riga-larga);
+    color: var(--colore-testo-secondario);
+    white-space: pre-wrap;
+  }
+
+  .evento-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--spazio-4);
+    padding: var(--spazio-6);
+    border-top: 1px solid var(--colore-bordo);
+    background-color: var(--colore-superficie-elevata);
+    flex-wrap: wrap;
+  }
+
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+</style>

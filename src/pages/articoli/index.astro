@@ -1,0 +1,328 @@
+---
+/*
+  Pagina pubblica /articoli
+  Elenco degli articoli approvati, 10 per pagina, per data decrescente.
+  Filtrabile per gruppo tramite parametro query ?gruppo=ID.
+*/
+
+import LayoutBase from "@/layouts/LayoutBase.astro";
+import Paginazione from "@/components/Paginazione.svelte";
+import { trovaArticoliApprovati } from "@/lib/db";
+import { generaEstratto } from "@/lib/articoli/rendering";
+import { normalizzaBaseUrl } from "@/lib/base-url";
+
+const base = normalizzaBaseUrl();
+
+const PER_PAGINA = 10;
+
+const paginaRaw = Astro.url.searchParams.get("pagina");
+const gruppoRaw = Astro.url.searchParams.get("gruppo");
+
+let pagina = paginaRaw ? parseInt(paginaRaw, 10) : 1;
+if (isNaN(pagina) || pagina < 1) pagina = 1;
+
+let idGruppoFiltro: number | undefined;
+if (gruppoRaw) {
+  const parsed = parseInt(gruppoRaw, 10);
+  if (!isNaN(parsed) && parsed > 0) idGruppoFiltro = parsed;
+}
+
+const env = Astro.locals.runtime?.env;
+const { articoli, totale } = env
+  ? await trovaArticoliApprovati(
+      env.DB as D1Database,
+      pagina,
+      PER_PAGINA,
+      idGruppoFiltro
+    )
+  : { articoli: [], totale: 0 };
+
+const totalePagine = Math.ceil(totale / PER_PAGINA);
+
+if (pagina > totalePagine && totalePagine > 0) {
+  return Astro.redirect(
+    `${base}/articoli?pagina=${totalePagine}${idGruppoFiltro ? `&gruppo=${idGruppoFiltro}` : ""}`
+  );
+}
+
+function costruisciUrl(p: number): string {
+  const params = new URLSearchParams();
+  params.set("pagina", String(p));
+  if (idGruppoFiltro) params.set("gruppo", String(idGruppoFiltro));
+  return `${base}/articoli?${params.toString()}`;
+}
+
+let nomeGruppoFiltro: string | null = null;
+if (idGruppoFiltro && env) {
+  const riga = await env.DB.prepare(
+    `SELECT nome FROM gruppi WHERE id = ? AND stato = 'approvato'`
+  )
+    .bind(idGruppoFiltro)
+    .first<{ nome: string }>();
+  nomeGruppoFiltro = riga?.nome ?? null;
+}
+
+const account = Astro.locals.account;
+---
+
+<LayoutBase
+  titolo={idGruppoFiltro && nomeGruppoFiltro
+    ? `Articoli - ${nomeGruppoFiltro}`
+    : "Articoli"}
+  descrizione="Articoli di approfondimento della comunità astronomica abruzzese."
+>
+  <div class="contenitore" style="padding-block: var(--spazio-20);">
+
+    <div class="articoli-intestazione" data-anima>
+      <div class="articoli-titolo-area">
+        <h1 class="titolo-pagina">
+          {idGruppoFiltro && nomeGruppoFiltro
+            ? `Articoli - ${nomeGruppoFiltro}`
+            : "Articoli"}
+        </h1>
+        {idGruppoFiltro && (
+          <a href={`${base}/articoli`} class="btn btn-spettro btn-piccolo">
+            Rimuovi filtro
+          </a>
+        )}
+      </div>
+      <div class="articoli-intestazione-azioni">
+        <p class="testo-secondario">
+          {totale === 0
+            ? "Nessun articolo disponibile."
+            : `${totale} articolo${totale !== 1 ? "i" : ""}`}
+        </p>
+        {account && (
+          <a href={`${base}/articoli/nuovo`} class="btn btn-primario">
+            Scrivi articolo
+          </a>
+        )}
+      </div>
+    </div>
+
+    {articoli.length === 0 ? (
+      <div class="articoli-vuoti" data-anima>
+        <p class="articoli-vuoti-testo">
+          {idGruppoFiltro
+            ? "Nessun articolo per questo gruppo."
+            : "Nessun articolo pubblicato."}
+        </p>
+        {account && (
+          <a
+            href={`${base}/articoli/nuovo`}
+            class="btn btn-secondario"
+            style="margin-top: var(--spazio-6);"
+          >
+            Scrivi il primo articolo
+          </a>
+        )}
+      </div>
+    ) : (
+      <>
+        <ol class="articoli-lista" data-anima role="list">
+          {articoli.map((articolo) => {
+            const estratto = generaEstratto(articolo.corpo, 250);
+            return (
+              <li>
+                <article class="articolo-card">
+                  <div class="articolo-card-meta">
+                    <a
+                      href={`${base}/articoli?gruppo=${articolo.id_gruppo}`}
+                      class="articolo-gruppo-link"
+                    >
+                      {articolo.nome_gruppo}
+                    </a>
+                    {articolo.pubblicato_il && (
+                      <time
+                        class="articolo-data"
+                        datetime={articolo.pubblicato_il}
+                      >
+                        {new Date(articolo.pubblicato_il).toLocaleDateString("it-IT", {
+                          day: "numeric",
+                          month: "long",
+                          year: "numeric",
+                        })}
+                      </time>
+                    )}
+                  </div>
+
+                  <h2 class="articolo-card-titolo">
+                    <a href={`${base}/articoli/${articolo.id}`} class="articolo-titolo-link">
+                      {articolo.titolo}
+                    </a>
+                  </h2>
+
+                  <p class="articolo-card-estratto">{estratto}</p>
+
+                  <div class="articolo-card-footer">
+                    <span class="articolo-autore">
+                      {articolo.nome_autore} {articolo.cognome_autore}
+                    </span>
+                    <a
+                      href={`${base}/articoli/${articolo.id}`}
+                      class="articolo-leggi-link"
+                    >
+                      Leggi l'articolo
+                    </a>
+                  </div>
+                </article>
+              </li>
+            );
+          })}
+        </ol>
+
+        <Paginazione
+          paginaCorrente={pagina}
+          totalePagine={totalePagine}
+          costruisciUrl={costruisciUrl}
+          etichettaAriaLabel="Navigazione articoli"
+        />
+      </>
+    )}
+  </div>
+</LayoutBase>
+
+<style>
+  .articoli-intestazione {
+    margin-bottom: var(--spazio-10);
+  }
+
+  .articoli-titolo-area {
+    display: flex;
+    align-items: center;
+    gap: var(--spazio-4);
+    margin-bottom: var(--spazio-4);
+    flex-wrap: wrap;
+  }
+
+  .articoli-intestazione-azioni {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--spazio-4);
+    flex-wrap: wrap;
+  }
+
+  .btn-piccolo {
+    padding: var(--spazio-2) var(--spazio-4);
+    font-size: var(--font-dimensione-xs);
+  }
+
+  .articoli-vuoti {
+    text-align: center;
+    padding: var(--spazio-20) var(--spazio-8);
+    border: 1px dashed var(--colore-bordo);
+    border-radius: var(--raggio-xl);
+  }
+
+  .articoli-vuoti-testo {
+    font-size: var(--font-dimensione-lg);
+    color: var(--colore-testo-secondario);
+  }
+
+  /* Lista articoli */
+  .articoli-lista {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spazio-6);
+  }
+
+  .articolo-card {
+    padding: var(--spazio-6);
+    background-color: var(--colore-superficie);
+    border: 1px solid var(--colore-bordo);
+    border-radius: var(--raggio-lg);
+    display: flex;
+    flex-direction: column;
+    gap: var(--spazio-4);
+    transition: border-color var(--transizione-normale);
+  }
+
+  .articolo-card:hover {
+    border-color: var(--colore-accento-scuro);
+  }
+
+  .articolo-card-meta {
+    display: flex;
+    align-items: center;
+    gap: var(--spazio-4);
+    flex-wrap: wrap;
+  }
+
+  .articolo-gruppo-link {
+    font-size: var(--font-dimensione-xs);
+    font-weight: var(--font-peso-semibold);
+    color: var(--colore-accento);
+    text-transform: uppercase;
+    letter-spacing: var(--spaziatura-lettere-maiuscolo);
+    text-decoration: none;
+    transition: color var(--transizione-veloce);
+  }
+
+  .articolo-gruppo-link:hover {
+    color: var(--colore-accento-chiaro);
+  }
+
+  .articolo-data {
+    font-size: var(--font-dimensione-sm);
+    color: var(--colore-testo-disabilitato);
+  }
+
+  .articolo-card-titolo {
+    font-size: var(--font-dimensione-lg);
+    font-weight: var(--font-peso-semibold);
+    letter-spacing: var(--spaziatura-lettere-titoli);
+    line-height: var(--altezza-riga-stretta);
+  }
+
+  .articolo-titolo-link {
+    color: var(--colore-testo-primario);
+    text-decoration: none;
+    transition: color var(--transizione-veloce);
+  }
+
+  .articolo-titolo-link:hover {
+    color: var(--colore-accento);
+  }
+
+  .articolo-card-estratto {
+    font-size: var(--font-dimensione-base);
+    color: var(--colore-testo-secondario);
+    line-height: var(--altezza-riga-larga);
+  }
+
+  .articolo-card-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--spazio-4);
+    padding-top: var(--spazio-4);
+    border-top: 1px solid var(--colore-bordo-sottile);
+    flex-wrap: wrap;
+  }
+
+  .articolo-autore {
+    font-size: var(--font-dimensione-sm);
+    color: var(--colore-testo-secondario);
+  }
+
+  .articolo-leggi-link {
+    font-size: var(--font-dimensione-sm);
+    font-weight: var(--font-peso-semibold);
+    color: var(--colore-accento);
+    text-decoration: none;
+    letter-spacing: var(--spaziatura-lettere-maiuscolo);
+    text-transform: uppercase;
+    transition: color var(--transizione-veloce);
+  }
+
+  .articolo-leggi-link:hover {
+    color: var(--colore-accento-chiaro);
+  }
+
+  @media (max-width: 48rem) {
+    .articolo-card {
+      padding: var(--spazio-4);
+    }
+  }
+</style>

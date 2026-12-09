@@ -1,0 +1,1101 @@
+---
+/*
+  Homepage principale  -  redesign visivo completo.
+  Sezioni:
+    1. Hero con stelle animate
+    2. Evento più recente aggiunto
+    3. Prossimi eventi (calendario preview)
+    4. Anteprima galleria
+    5. Gruppi più attivi
+    6. Ultimi articoli
+    7. CTA iscrizione associazioni
+*/
+
+import LayoutBase from "@/layouts/LayoutBase.astro";
+import { normalizzaBaseUrl } from "@/lib/base-url";
+import {
+  trovaEventiApprovatiFuturi,
+  trovaGruppiApprovati,
+  trovaFotografieApprovate,
+  trovaArticoliApprovati,
+} from "@/lib/db";
+import { generaEstratto } from "@/lib/articoli/rendering";
+import type { EventoConGruppo, Gruppo, FotografiaConDettagli, ArticoloConDettagli } from "@/types";
+
+const base = normalizzaBaseUrl();
+const env = Astro.locals.runtime?.env;
+
+// Dati dinamici  -  tutto approvato, fallback array vuoto fuori Cloudflare
+const oggi = new Date();
+
+let eventiFuturi: EventoConGruppo[] = [];
+let gruppi: Gruppo[] = [];
+let fotografieRis: FotografiaConDettagli[] = [];
+let articoliRis: ArticoloConDettagli[] = [];
+
+if (env) {
+  const db = env.DB as D1Database;
+  [eventiFuturi, gruppi] = await Promise.all([
+    trovaEventiApprovatiFuturi(db, oggi.toISOString(), 4),
+    trovaGruppiApprovati(db),
+  ]);
+  const [fotoRes, artRes] = await Promise.all([
+    trovaFotografieApprovate(db, 1, 6),
+    trovaArticoliApprovati(db, 1, 3),
+  ]);
+  fotografieRis = fotoRes.fotografie;
+  articoliRis = artRes.articoli;
+}
+
+const heroBgUrl = `${base}/img/mock/foto3.jpg`;
+
+
+// Evento in evidenza (il prossimo in assoluto)
+const eventoRecente = eventiFuturi[0] ?? null;
+
+// Prossimi eventi (escludendo il primo già in evidenza)
+const prossimiEventi = eventiFuturi.slice(1);
+
+// Ultimi 4 gruppi iscritti
+const ultimiGruppi = [...gruppi]
+  .sort((a, b) => new Date(b.data_iscrizione).getTime() - new Date(a.data_iscrizione).getTime())
+  .slice(0, 4);
+
+const NOMI_MESI = [
+  "Gennaio","Febbraio","Marzo","Aprile","Maggio","Giugno",
+  "Luglio","Agosto","Settembre","Ottobre","Novembre","Dicembre",
+];
+
+const ETICHETTE_CATEGORIA: Record<string, string> = {
+  osservazione: "Osservazione",
+  conferenza: "Conferenza",
+  corso: "Corso",
+  altro: "Altro",
+};
+
+const ETICHETTE_TIPO: Record<string, string> = {
+  associazione: "Associazione",
+  osservatorio: "Osservatorio",
+  gruppo_informale: "Gruppo informale",
+};
+
+function formattaData(iso: string): string {
+  const d = new Date(iso);
+  return `${d.getDate()} ${NOMI_MESI[d.getMonth()]} ${d.getFullYear()}`;
+}
+
+function estraiAnteprima(corpo: string, max = 140): string {
+  // Delega al modulo di rendering per garantire la rimozione coerente dei
+  // segnaposto [[immagine:...]] e la normalizzazione del testo, in linea
+  // con quanto avviene nelle pagine articoli/index.astro e gruppi/[id].astro.
+  return generaEstratto(corpo, max);
+}
+---
+
+<LayoutBase
+  titolo="Home"
+  descrizione="Portale dell'astronomia amatoriale in Abruzzo. Gruppi, eventi, fotografie e articoli."
+>
+
+  <!-- ═══════════════════════════════════════════
+       HERO  -  cielo notturno con stelle SVG
+       ═══════════════════════════════════════════ -->
+  <section class="hero" aria-label="Benvenuto">
+    <div class="hero-bg" style={`background-image: url(${heroBgUrl});`}></div>
+    <div class="contenitore hero-inner">
+      <div class="hero-testo" data-anima>
+        <h1 class="hero-titolo">
+          Il cielo dell'Abruzzo,<br>
+          <span class="hero-titolo-accent">tutto in un posto</span>
+        </h1>
+        <p class="hero-desc">
+          Gruppi amatoriali, osservatori, eventi di osservazione, fotografie del cielo profondo
+          e articoli tecnici. La comunità astronomica abruzzese si raccoglie qui.
+        </p>
+        <div class="hero-azioni">
+          <a href={`${base}/gruppi`} class="btn btn-primario">Esplora i gruppi</a>
+          <a href={`${base}/calendario`} class="btn btn-secondario">Calendario eventi</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+
+  <!-- ═══════════════════════════════════════════
+       EVENTO PIÙ RECENTE
+       ═══════════════════════════════════════════ -->
+  <section class="sezione sezione-evento-recente" aria-label="Prossimo evento">
+    <div class="contenitore">
+      <div class="sezione-header" data-anima>
+        <span class="sezione-eyebrow">In primo piano</span>
+        <h2 class="sezione-titolo">Prossimo evento</h2>
+      </div>
+
+      {eventoRecente ? (
+        <div class="prossimo-evento-dettagli" data-anima>
+          <div class="prossimo-evento-meta">
+            <div class="prossimo-evento-badge-riga">
+              <span class="badge-categoria">{ETICHETTE_CATEGORIA[eventoRecente.categoria] ?? eventoRecente.categoria}</span> 
+              <span class="prossimo-evento-data">{formattaData(eventoRecente.data_inizio)}</span>
+            </div>
+            {eventoRecente.nome_gruppo && (
+              <span class="prossimo-evento-gruppo">{eventoRecente.nome_gruppo}</span>
+            )}
+          </div>
+          <h3 class="prossimo-evento-titolo">
+            <a href={`${base}/calendario/${eventoRecente.id}`}>{eventoRecente.titolo}</a>
+          </h3>
+          <p class="prossimo-evento-luogo">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/>
+            </svg>
+            {eventoRecente.luogo}
+          </p>
+          <p class="prossimo-evento-desc">{eventoRecente.descrizione.slice(0, 350)}{eventoRecente.descrizione.length > 350 ? "…" : ""}</p>
+          <div class="prossimo-evento-azioni">
+            <a href={`${base}/calendario/${eventoRecente.id}`} class="btn btn-primario">
+              Vedi dettagli evento
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" style="margin-left: var(--spazio-2);">
+                <path d="M5 12h14M12 5l7 7-7 7"/>
+              </svg>
+            </a>
+          </div>
+        </div>
+      ) : (
+        <div class="stato-vuoto" data-anima>
+          <p>Nessun evento in programma questo mese.</p>
+          <a href={`${base}/calendario`} class="btn btn-secondario" style="margin-top: var(--spazio-4)">Vedi il calendario</a>
+        </div>
+      )}
+    </div>
+  </section>
+
+
+  <!-- ═══════════════════════════════════════════
+       PROSSIMI EVENTI (lista)
+       ═══════════════════════════════════════════ -->
+  {prossimiEventi.length > 0 && (
+    <section class="sezione sezione-eventi" aria-label="Eventi futuri">
+      <div class="contenitore">
+        <div class="sezione-header sezione-header-flex" data-anima>
+          <div>
+            <span class="sezione-eyebrow">Calendario</span>
+            <h2 class="sezione-titolo">Eventi futuri</h2>
+          </div>
+          <a href={`${base}/calendario`} class="btn btn-secondario btn-sm">Vedi tutti</a>
+        </div>
+        <ul class="eventi-griglia" role="list">
+          {prossimiEventi.map((ev) => (
+            <li data-anima>
+              <a href={`${base}/calendario/${ev.id}`} class="evento-card">
+                <div class="evento-card-meta">
+                  <span class="badge-categoria">{ETICHETTE_CATEGORIA[ev.categoria] ?? ev.categoria}</span>
+                  <span class="evento-card-data">{formattaData(ev.data_inizio)}</span>
+                </div>
+                <h3 class="evento-card-titolo">{ev.titolo}</h3>
+                <p class="evento-card-luogo">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/>
+                  </svg>
+                  {ev.luogo}
+                </p>
+                {ev.descrizione && (
+                  <p class="evento-card-desc">{ev.descrizione.slice(0, 100)}{ev.descrizione.length > 100 ? "…" : ""}</p>
+                )}
+                <span class="evento-card-link">Scopri l'evento →</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  )}
+
+
+  <!-- ═══════════════════════════════════════════
+       ANTEPRIMA GALLERIA
+       ═══════════════════════════════════════════ -->
+  <section class="sezione sezione-galleria" aria-label="Galleria fotografica">
+    <div class="contenitore">
+      <div class="sezione-header sezione-header-flex" data-anima>
+        <div>
+          <span class="sezione-eyebrow">Fotografia astronomica</span>
+          <h2 class="sezione-titolo">Galleria</h2>
+        </div>
+        <a href={`${base}/galleria`} class="btn btn-secondario btn-sm">Esplora la galleria</a>
+      </div>
+      {fotografieRis.length > 0 ? (
+        <div class="galleria-griglia" data-anima>
+          {fotografieRis.map((foto) => (
+            <a href={`${base}/galleria/${foto.id}`} class="galleria-item" aria-label={foto.titolo}>
+              <div class="galleria-item-img-wrap">
+                <img
+                  src={foto.chiave_r2.startsWith('/') ? `${base}${foto.chiave_r2}` : `${base}/media/${foto.chiave_r2}`}
+                  alt={foto.didascalia ?? foto.titolo}
+                  loading="lazy"
+                  decoding="async"
+                  class="galleria-item-img"
+                />
+              </div>
+              <div class="galleria-item-overlay">
+                <p class="galleria-item-titolo">{foto.titolo}</p>
+                <p class="galleria-item-autore">{foto.nome_autore} {foto.cognome_autore} · {foto.nome_gruppo}</p>
+              </div>
+            </a>
+          ))}
+        </div>
+      ) : (
+        <div class="galleria-placeholder" data-anima>
+          {[0,1,2,3,4,5].map(() => (
+            <div class="galleria-placeholder-item" aria-hidden="true">
+              <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" opacity="0.3">
+                <circle cx="12" cy="12" r="3"/><path d="M20.188 10.934c.2-.442.312-.927.312-1.434C20.5 7.567 18.933 6 17 6c-.628 0-1.215.174-1.716.477"/>
+                <path d="M3.5 9.5A8.5 8.5 0 0 1 12 5c2.04 0 3.91.715 5.38 1.9"/>
+                <path d="m2 2 20 20"/>
+              </svg>
+            </div>
+          ))}
+          <div class="galleria-placeholder-cta">
+            <p>Nessuna fotografia ancora pubblicata.</p>
+            <a href={`${base}/galleria`} class="btn btn-secondario" style="margin-top: var(--spazio-3)">Vai alla galleria</a>
+          </div>
+        </div>
+      )}
+    </div>
+  </section>
+
+
+  <!-- ═══════════════════════════════════════════
+       GRUPPI PIÙ RECENTI / ATTIVI
+       ═══════════════════════════════════════════ -->
+  <section class="sezione sezione-gruppi" aria-label="Gruppi astronomici">
+    <div class="contenitore">
+      <div class="sezione-header sezione-header-flex" data-anima>
+        <div>
+          <span class="sezione-eyebrow">Comunità</span>
+          <h2 class="sezione-titolo">Gruppi in Abruzzo</h2>
+        </div>
+        <a href={`${base}/gruppi`} class="btn btn-secondario btn-sm">Tutti i gruppi</a>
+      </div>
+      {ultimiGruppi.length > 0 ? (
+        <ul class="gruppi-griglia" role="list">
+          {ultimiGruppi.map((g) => (
+            <li data-anima>
+              <a href={`${base}/gruppi/${g.id}`} class="gruppo-card">
+                <div class="gruppo-card-header">
+                  <div class="gruppo-card-avatar" aria-hidden="true">
+                    {g.nome.charAt(0).toUpperCase()}
+                  </div>
+                  <span class="badge-tipo">{ETICHETTE_TIPO[g.tipo] ?? g.tipo}</span>
+                </div>
+                <h3 class="gruppo-card-nome">{g.nome}</h3>
+                <p class="gruppo-card-luogo">
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/>
+                  </svg>
+                  {g.comune}, {g.provincia}
+                </p>
+                {g.descrizione && (
+                  <p class="gruppo-card-desc">{g.descrizione.slice(0, 100)}{g.descrizione.length > 100 ? "…" : ""}</p>
+                )}
+                <span class="gruppo-card-link">Scopri il gruppo →</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <div class="stato-vuoto" data-anima>
+          <p>Nessun gruppo ancora registrato.</p>
+        </div>
+      )}
+    </div>
+  </section>
+
+
+  <!-- ═══════════════════════════════════════════
+       ULTIMI ARTICOLI
+       ═══════════════════════════════════════════ -->
+  <section class="sezione sezione-articoli" aria-label="Articoli della comunità">
+    <div class="contenitore">
+      <div class="sezione-header sezione-header-flex" data-anima>
+        <div>
+          <span class="sezione-eyebrow">Approfondimenti</span>
+          <h2 class="sezione-titolo">Ultimi articoli</h2>
+        </div>
+        <a href={`${base}/articoli`} class="btn btn-secondario btn-sm">Leggi tutti</a>
+      </div>
+      {articoliRis.length > 0 ? (
+        <ul class="articoli-griglia" role="list">
+          {articoliRis.map((art) => (
+            <li data-anima>
+              <a href={`${base}/articoli/${art.id}`} class="articolo-card">
+                <div class="articolo-card-meta">
+                  <span class="articolo-card-gruppo">{art.nome_gruppo}</span>
+                  {art.pubblicato_il && (
+                    <span class="articolo-card-data">{formattaData(art.pubblicato_il)}</span>
+                  )}
+                </div>
+                <h3 class="articolo-card-titolo">{art.titolo}</h3>
+                <p class="articolo-card-anteprima">{estraiAnteprima(art.corpo)}</p>
+                <span class="articolo-card-leggi">Leggi l'articolo →</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <div class="stato-vuoto" data-anima>
+          <p>Nessun articolo ancora pubblicato.</p>
+        </div>
+      )}
+    </div>
+  </section>
+
+
+  <!-- ═══════════════════════════════════════════
+       CTA ISCRIZIONE ASSOCIAZIONI
+       ═══════════════════════════════════════════ -->
+  <section class="sezione sezione-cta" aria-label="Iscriviti come gruppo">
+    <div class="contenitore">
+      <div class="cta-card" data-anima>
+        <div class="cta-contenuto">
+          <span class="sezione-eyebrow cta-eyebrow">Per le associazioni</span>
+          <h2 class="cta-titolo">Sei un gruppo astronomico?</h2>
+          <p class="cta-desc">
+            Iscriviti al portale e porta la tua associazione, osservatorio o gruppo informale
+            all'interno della rete astronomica abruzzese. Pubblica eventi, condividi fotografie
+            e raggiungi gli appassionati di tutta la regione.
+          </p>
+          <ul class="cta-vantaggi" role="list">
+            <li>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+              Pagina dedicata al tuo gruppo
+            </li>
+            <li>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+              Pubblica eventi sul calendario regionale
+            </li>
+            <li>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+              Carica fotografie e articoli
+            </li>
+          </ul>
+          <div class="cta-azioni">
+            <a href={`${base}/gruppi/iscriviti`} class="btn btn-primario btn-lg">
+              Iscriviti ora
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <path d="M5 12h14M12 5l7 7-7 7"/>
+              </svg>
+            </a>
+            <a href={`${base}/gruppi`} class="btn btn-secondario">Vedi i gruppi esistenti</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+</LayoutBase>
+
+<style>
+  /* ── HERO ───────────────────────────────────────── */
+
+  .hero {
+    position: relative;
+    min-height: 88vh;
+    display: flex;
+    align-items: center;
+    overflow: hidden;
+    background-color: var(--colore-sfondo);
+    padding-block: var(--spazio-32) var(--spazio-24);
+  }
+
+  .hero-bg {
+    position: absolute;
+    inset: 0;
+    background-size: cover;
+    background-position: center;
+    filter: blur(10px) brightness(1.25);
+    opacity: 0.35;
+    z-index: 0;
+    transform: scale(1.08);
+    pointer-events: none;
+  }
+
+  .hero-inner {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    gap: var(--spazio-16);
+  }
+
+  .hero-titolo {
+    font-size: clamp(var(--font-dimensione-2xl), 5vw, 3.75rem);
+    font-weight: var(--font-peso-bold);
+    letter-spacing: var(--spaziatura-lettere-titoli);
+    line-height: var(--altezza-riga-stretta);
+    color: var(--colore-testo-primario);
+    margin-bottom: var(--spazio-6);
+  }
+
+  .hero-titolo-accent {
+    color: var(--colore-accento-chiaro);
+  }
+
+  .hero-desc {
+    font-size: var(--font-dimensione-md);
+    color: var(--colore-testo-secondario);
+    line-height: var(--altezza-riga-larga);
+    max-width: 42rem;
+    margin-bottom: var(--spazio-10);
+  }
+
+  .hero-azioni {
+    display: flex;
+    gap: var(--spazio-3);
+    flex-wrap: wrap;
+  }
+
+  /* ── STRUTTURA SEZIONI ──────────────────────────── */
+
+  .sezione {
+    padding-block: var(--spazio-20);
+  }
+
+  .sezione-evento-recente {
+    border-top: 1px solid var(--colore-bordo-sottile);
+  }
+
+  .sezione-eventi {
+    background-color: var(--colore-superficie);
+    border-top: 1px solid var(--colore-bordo-sottile);
+    border-bottom: 1px solid var(--colore-bordo-sottile);
+  }
+
+  .sezione-galleria {
+    border-top: none;
+  }
+
+  .sezione-gruppi {
+    background-color: var(--colore-superficie);
+    border-top: 1px solid var(--colore-bordo-sottile);
+    border-bottom: 1px solid var(--colore-bordo-sottile);
+  }
+
+  .sezione-articoli {
+    border-top: none;
+  }
+
+  .sezione-cta {
+    background-color: var(--colore-superficie);
+    border-top: 1px solid var(--colore-bordo-sottile);
+    border-bottom: 1px solid var(--colore-bordo-sottile);
+  }
+
+
+
+  .sezione-header {
+    margin-bottom: var(--spazio-10);
+  }
+
+  .sezione-header-flex {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: var(--spazio-6);
+    flex-wrap: wrap;
+  }
+
+  .sezione-eyebrow {
+    display: block;
+    font-size: var(--font-dimensione-xs);
+    font-weight: var(--font-peso-medio);
+    color: var(--colore-accento);
+    letter-spacing: var(--spaziatura-lettere-maiuscolo);
+    text-transform: uppercase;
+    margin-bottom: var(--spazio-2);
+  }
+
+  .sezione-titolo {
+    font-size: var(--font-dimensione-2xl);
+    font-weight: var(--font-peso-bold);
+    letter-spacing: var(--spaziatura-lettere-titoli);
+    line-height: var(--altezza-riga-stretta);
+    color: var(--colore-testo-primario);
+  }
+
+  /* ── BADGE ────────────────────────────────────────── */
+
+  .badge-categoria {
+    display: inline-block;
+    font-size: var(--font-dimensione-xs);
+    font-weight: var(--font-peso-medio);
+    padding: 0.2em 0.7em;
+    border-radius: var(--raggio-pieno);
+    background: rgba(103, 141, 195, 0.12);
+    color: var(--colore-accento-chiaro);
+    border: 1px solid rgba(103, 141, 195, 0.2);
+    letter-spacing: 0.03em;
+  }
+
+  .badge-categoria.badge-sm {
+    font-size: 0.65rem;
+    padding: 0.15em 0.6em;
+  }
+
+  .badge-tipo {
+    display: inline-block;
+    font-size: var(--font-dimensione-xs);
+    font-weight: var(--font-peso-medio);
+    padding: 0.2em 0.7em;
+    border-radius: var(--raggio-pieno);
+    background: rgba(163, 196, 212, 0.08);
+    color: var(--colore-testo-secondario);
+    border: 1px solid var(--colore-bordo);
+    letter-spacing: 0.03em;
+    text-transform: capitalize;
+  }
+
+  /* ── PROSSIMO EVENTO DETTAGLI ──────────────── */
+
+  .prossimo-evento-dettagli {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spazio-4);
+  }
+
+  .prossimo-evento-meta {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--spazio-2);
+  }
+
+  .prossimo-evento-badge-riga {
+    display: flex;
+    align-items: center;
+    gap: var(--spazio-3);
+  }
+
+  .prossimo-evento-data,
+  .prossimo-evento-gruppo {
+    font-size: var(--font-dimensione-sm);
+    color: var(--colore-testo-secondario);
+  }
+
+  .prossimo-evento-titolo {
+    font-size: var(--font-dimensione-2xl);
+    font-weight: var(--font-peso-bold);
+    letter-spacing: var(--spaziatura-lettere-titoli);
+  }
+
+  .prossimo-evento-titolo a {
+    text-decoration: none;
+    color: var(--colore-testo-primario);
+    transition: color var(--transizione-veloce);
+  }
+
+  .prossimo-evento-titolo a:hover {
+    color: var(--colore-accento-chiaro);
+  }
+
+  .prossimo-evento-luogo {
+    display: flex;
+    align-items: center;
+    gap: var(--spazio-2);
+    font-size: var(--font-dimensione-sm);
+    color: var(--colore-testo-secondario);
+  }
+
+  .prossimo-evento-desc {
+    font-size: var(--font-dimensione-base);
+    color: var(--colore-testo-secondario);
+    line-height: var(--altezza-riga-larga);
+    max-width: 52rem;
+  }
+
+  .prossimo-evento-azioni {
+    margin-top: var(--spazio-2);
+  }
+
+  /* ── EVENTI GRIGLIA ────────────────────────── */
+
+  .eventi-griglia {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: var(--spazio-4);
+  }
+
+  .eventi-griglia li {
+    display: flex;
+  }
+
+  .evento-card {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    gap: var(--spazio-3);
+    padding: var(--spazio-6);
+    background: var(--colore-superficie-elevata);
+    border: 1px solid var(--colore-bordo);
+    border-radius: var(--raggio-lg);
+    text-decoration: none;
+    color: inherit;
+    transition: border-color var(--transizione-normale), transform var(--transizione-normale);
+  }
+
+  .evento-card:hover {
+    border-color: var(--colore-accento-scuro);
+    transform: translateY(-1px);
+  }
+
+  .evento-card-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--spazio-3);
+    flex-wrap: wrap;
+  }
+
+  .evento-card-data {
+    font-size: var(--font-dimensione-xs);
+    color: var(--colore-testo-secondario);
+  }
+
+  .evento-card-titolo {
+    font-size: var(--font-dimensione-md);
+    font-weight: var(--font-peso-semibold);
+    color: var(--colore-testo-primario);
+    letter-spacing: var(--spaziatura-lettere-titoli);
+    line-height: var(--altezza-riga-stretta);
+  }
+
+  .evento-card-luogo {
+    display: flex;
+    align-items: center;
+    gap: var(--spazio-1);
+    font-size: var(--font-dimensione-xs);
+    color: var(--colore-testo-secondario);
+  }
+
+  .evento-card-desc {
+    font-size: var(--font-dimensione-sm);
+    color: var(--colore-testo-secondario);
+    line-height: var(--altezza-riga-normale);
+    flex: 1;
+  }
+
+  .evento-card-link {
+    font-size: var(--font-dimensione-xs);
+    color: var(--colore-accento);
+    transition: color var(--transizione-veloce);
+    margin-top: auto;
+  }
+
+  .evento-card:hover .evento-card-link {
+    color: var(--colore-accento-chiaro);
+  }
+
+  /* ── GALLERIA ──────────────────────────── */
+
+  .galleria-griglia {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: var(--spazio-2);
+  }
+
+  .galleria-item {
+    position: relative;
+    display: block;
+    overflow: hidden;
+    border-radius: var(--raggio-md);
+    aspect-ratio: 4/3;
+    background: var(--colore-superficie-elevata);
+    text-decoration: none;
+    color: inherit;
+  }
+
+  .galleria-item-img-wrap {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+  }
+
+  .galleria-item-img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transition: transform var(--transizione-lenta);
+  }
+
+  .galleria-item:hover .galleria-item-img {
+    transform: scale(1.06);
+  }
+
+  .galleria-item-overlay {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(to top, rgba(8,11,16,0.92) 0%, transparent 55%);
+    padding: var(--spazio-4);
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    opacity: 0;
+    transition: opacity var(--transizione-normale);
+  }
+
+  .galleria-item:hover .galleria-item-overlay {
+    opacity: 1;
+  }
+
+  .galleria-item-titolo {
+    font-size: var(--font-dimensione-sm);
+    font-weight: var(--font-peso-semibold);
+    color: var(--colore-testo-primario);
+    line-height: var(--altezza-riga-stretta);
+  }
+
+  .galleria-item-autore {
+    font-size: var(--font-dimensione-xs);
+    color: var(--colore-testo-secondario);
+    margin-top: var(--spazio-1);
+  }
+
+  .galleria-placeholder {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: var(--spazio-2);
+    position: relative;
+  }
+
+  .galleria-placeholder-item {
+    aspect-ratio: 4/3;
+    background: var(--colore-superficie);
+    border: 1px dashed var(--colore-bordo);
+    border-radius: var(--raggio-md);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--colore-testo-disabilitato);
+  }
+
+  .galleria-placeholder-cta {
+    grid-column: 1 / -1;
+    text-align: center;
+    padding: var(--spazio-8);
+    color: var(--colore-testo-secondario);
+    font-size: var(--font-dimensione-sm);
+  }
+
+  /* ── GRUPPI ──────────────────────────── */
+
+  .gruppi-griglia {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: var(--spazio-4);
+  }
+
+  .gruppi-griglia li {
+    display: flex;
+  }
+
+  .gruppo-card {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    gap: var(--spazio-3);
+    padding: var(--spazio-6);
+    background: var(--colore-superficie-elevata);
+    border: 1px solid var(--colore-bordo);
+    border-radius: var(--raggio-lg);
+    text-decoration: none;
+    color: inherit;
+    transition: border-color var(--transizione-normale), transform var(--transizione-normale);
+  }
+
+  .gruppo-card:hover {
+    border-color: var(--colore-accento-scuro);
+    transform: translateY(-1px);
+  }
+
+
+
+  .gruppo-card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--spazio-3);
+    margin-bottom: var(--spazio-1);
+  }
+
+  .gruppo-card-avatar {
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: var(--raggio-md);
+    background: rgba(103, 141, 195, 0.12);
+    border: 1px solid rgba(103, 141, 195, 0.25);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: var(--font-dimensione-lg);
+    font-weight: var(--font-peso-bold);
+    color: var(--colore-accento-chiaro);
+    flex-shrink: 0;
+  }
+
+  .gruppo-card-nome {
+    font-size: var(--font-dimensione-md);
+    font-weight: var(--font-peso-semibold);
+    color: var(--colore-testo-primario);
+    letter-spacing: var(--spaziatura-lettere-titoli);
+    line-height: var(--altezza-riga-stretta);
+  }
+
+  .gruppo-card-luogo {
+    display: flex;
+    align-items: center;
+    gap: var(--spazio-1);
+    font-size: var(--font-dimensione-xs);
+    color: var(--colore-testo-secondario);
+  }
+
+  .gruppo-card-desc {
+    font-size: var(--font-dimensione-sm);
+    color: var(--colore-testo-secondario);
+    line-height: var(--altezza-riga-normale);
+    flex: 1;
+  }
+
+  .gruppo-card-link {
+    font-size: var(--font-dimensione-xs);
+    color: var(--colore-accento);
+    transition: color var(--transizione-veloce);
+    margin-top: auto;
+  }
+
+  .gruppo-card:hover .gruppo-card-link {
+    color: var(--colore-accento-chiaro);
+  }
+
+  /* ── ARTICOLI ──────────────────────────── */
+
+  .articoli-griglia {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: var(--spazio-4);
+  }
+
+  .articoli-griglia li {
+    display: flex;
+  }
+
+  .articolo-card {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    gap: var(--spazio-3);
+    padding: var(--spazio-6);
+    background: var(--colore-superficie);
+    border: 1px solid var(--colore-bordo);
+    border-radius: var(--raggio-lg);
+    text-decoration: none;
+    color: inherit;
+    transition: border-color var(--transizione-normale);
+  }
+
+  .articolo-card:hover {
+    border-color: var(--colore-accento-scuro);
+  }
+
+  .articolo-card-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--spazio-3);
+    flex-wrap: wrap;
+  }
+
+  .articolo-card-gruppo {
+    font-size: var(--font-dimensione-xs);
+    color: var(--colore-accento);
+    font-weight: var(--font-peso-medio);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+
+  .articolo-card-data {
+    font-size: var(--font-dimensione-xs);
+    color: var(--colore-testo-disabilitato);
+  }
+
+  .articolo-card-titolo {
+    font-size: var(--font-dimensione-md);
+    font-weight: var(--font-peso-semibold);
+    color: var(--colore-testo-primario);
+    letter-spacing: var(--spaziatura-lettere-titoli);
+    line-height: var(--altezza-riga-stretta);
+  }
+
+  .articolo-card-anteprima {
+    font-size: var(--font-dimensione-sm);
+    color: var(--colore-testo-secondario);
+    line-height: var(--altezza-riga-larga);
+    flex: 1;
+  }
+
+  .articolo-card-leggi {
+    font-size: var(--font-dimensione-xs);
+    color: var(--colore-accento);
+    transition: color var(--transizione-veloce);
+  }
+
+  .articolo-card:hover .articolo-card-leggi {
+    color: var(--colore-accento-chiaro);
+  }
+
+  /* ── CTA ISCRIZIONE ──────────────────────────── */
+
+  .cta-card {
+    position: relative;
+    padding: var(--spazio-12);
+    background: var(--colore-superficie-elevata);
+    border: 1px solid var(--colore-bordo);
+    border-radius: var(--raggio-xl);
+    overflow: hidden;
+  }
+
+
+
+  .cta-eyebrow {
+    margin-bottom: var(--spazio-3);
+  }
+
+  .cta-titolo {
+    font-size: var(--font-dimensione-2xl);
+    font-weight: var(--font-peso-bold);
+    letter-spacing: var(--spaziatura-lettere-titoli);
+    color: var(--colore-testo-primario);
+    line-height: var(--altezza-riga-stretta);
+    margin-bottom: var(--spazio-5);
+  }
+
+  .cta-desc {
+    font-size: var(--font-dimensione-base);
+    color: var(--colore-testo-secondario);
+    line-height: var(--altezza-riga-larga);
+    max-width: 42rem;
+    margin-bottom: var(--spazio-6);
+  }
+
+  .cta-vantaggi {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spazio-2);
+    margin-bottom: var(--spazio-8);
+  }
+
+  .cta-vantaggi li {
+    display: flex;
+    align-items: center;
+    gap: var(--spazio-2);
+    font-size: var(--font-dimensione-sm);
+    color: var(--colore-testo-secondario);
+  }
+
+  .cta-vantaggi svg {
+    color: var(--colore-accento);
+    flex-shrink: 0;
+  }
+
+  .cta-azioni {
+    display: flex;
+    gap: var(--spazio-3);
+    flex-wrap: wrap;
+  }
+
+  /* ── BTN VARIANTI ──────────────────────────── */
+
+  .btn-sm {
+    font-size: var(--font-dimensione-xs);
+    padding: var(--spazio-2) var(--spazio-4);
+  }
+
+  .btn-lg {
+    font-size: var(--font-dimensione-base);
+    padding: var(--spazio-4) var(--spazio-8);
+  }
+
+  /* ── STATO VUOTO ──────────────────────────── */
+
+  .stato-vuoto {
+    text-align: center;
+    padding: var(--spazio-12);
+    color: var(--colore-testo-secondario);
+    font-size: var(--font-dimensione-sm);
+    border: 1px dashed var(--colore-bordo);
+    border-radius: var(--raggio-lg);
+  }
+
+  /* ── RESPONSIVE ──────────────────────────── */
+
+  @media (max-width: 64rem) {
+    .galleria-griglia,
+    .galleria-placeholder {
+      grid-template-columns: repeat(2, 1fr);
+    }
+
+    .articoli-griglia {
+      grid-template-columns: repeat(2, 1fr);
+    }
+
+    .eventi-griglia {
+      grid-template-columns: repeat(2, 1fr);
+    }
+  }
+
+  @media (max-width: 48rem) {
+    .hero {
+      min-height: 70vh;
+      padding-block: var(--spazio-20) var(--spazio-16);
+    }
+
+    .evento-card {
+      padding: var(--spazio-4);
+    }
+
+    .gruppo-card {
+      padding: var(--spazio-4);
+    }
+
+    .articolo-card {
+      padding: var(--spazio-4);
+    }
+
+    .cta-card {
+      padding: var(--spazio-6);
+    }
+
+    .gruppi-griglia {
+      grid-template-columns: 1fr;
+    }
+
+    .articoli-griglia {
+      grid-template-columns: 1fr;
+    }
+
+    .eventi-griglia {
+      grid-template-columns: 1fr;
+    }
+
+    .galleria-griglia,
+    .galleria-placeholder {
+      grid-template-columns: repeat(2, 1fr);
+    }
+  }
+
+  @media (max-width: 36rem) {
+    .galleria-griglia,
+    .galleria-placeholder {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

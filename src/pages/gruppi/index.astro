@@ -1,0 +1,156 @@
+---
+/*
+  Pagina pubblica /gruppi
+  Elenco di tutti i gruppi con stato "approvato".
+  Filtrabile per provincia e per tipo.
+*/
+
+import LayoutBase from "@/layouts/LayoutBase.astro";
+import { trovaGruppiApprovati } from "@/lib/db/gruppi";
+import type { TipoGruppo } from "@/types";
+import { normalizzaBaseUrl } from "@/lib/base-url";
+
+const env = Astro.locals.runtime?.env;
+
+const provinciaRaw = Astro.url.searchParams.get("provincia");
+const tipoRaw = Astro.url.searchParams.get("tipo");
+
+// Validazione provincia: ammesse solo le 4 province abruzzesi.
+// Qualsiasi altro valore viene ignorato (filtro non applicato) invece
+// di generare una query SQL che restituirebbe 0 righe silenziosamente.
+const PROVINCE_ABRUZZO = ["AQ", "CH", "PE", "TE"] as const;
+const provincia = provinciaRaw && PROVINCE_ABRUZZO.includes(provinciaRaw.toUpperCase() as typeof PROVINCE_ABRUZZO[number])
+  ? provinciaRaw.toUpperCase()
+  : undefined;
+const tipo = (tipoRaw === "associazione" || tipoRaw === "osservatorio" || tipoRaw === "gruppo_informale") ? tipoRaw as TipoGruppo : undefined;
+
+const gruppi = env ? await trovaGruppiApprovati(env.DB as D1Database, {
+  ...(provincia && { provincia }),
+  ...(tipo && { tipo })
+}) : [];
+
+function formattaTipo(t: TipoGruppo): string {
+  if (t === "associazione") return "Associazione";
+  if (t === "osservatorio") return "Osservatorio";
+  return "Gruppo Informale";
+}
+const base = normalizzaBaseUrl();
+---
+
+<LayoutBase titolo="Gruppi astronomici" descrizione="I gruppi di astronomia abruzzesi.">
+  <div class="contenitore" style="padding-block: var(--spazio-20);">
+    <div class="gruppi-intestazione" data-anima>
+      <h1 class="titolo-pagina">Gruppi astronomici</h1>
+      <p class="testo-secondario" style="margin-top: var(--spazio-3);">
+        Tutte le realtà astrofile abruzzesi.
+      </p>
+    </div>
+
+    <!-- Filtri (server-side GET form). La submit automatica su change è
+         gestita da uno script esterno per evitare handler inline, che
+         richiederebbero 'unsafe-inline' nella CSP sugli script. -->
+    <form class="filtri-form" method="GET" action={`${base}/gruppi`} data-anima id="form-filtri-gruppi">
+      <div class="campo-filtro">
+        <label for="filtro-provincia" class="etichetta">Provincia</label>
+        <select name="provincia" id="filtro-provincia" class="select">
+          <option value="">Tutte le province</option>
+          <option value="AQ" selected={provincia === "AQ"}>L'Aquila (AQ)</option>
+          <option value="CH" selected={provincia === "CH"}>Chieti (CH)</option>
+          <option value="PE" selected={provincia === "PE"}>Pescara (PE)</option>
+          <option value="TE" selected={provincia === "TE"}>Teramo (TE)</option>
+        </select>
+      </div>
+
+      <div class="campo-filtro">
+        <label for="filtro-tipo" class="etichetta">Tipo</label>
+        <select name="tipo" id="filtro-tipo" class="select">
+          <option value="">Tutti i tipi</option>
+          <option value="associazione" selected={tipo === "associazione"}>Associazione</option>
+          <option value="osservatorio" selected={tipo === "osservatorio"}>Osservatorio</option>
+          <option value="gruppo_informale" selected={tipo === "gruppo_informale"}>Gruppo Informale</option>
+        </select>
+      </div>
+
+      <noscript>
+        <button type="submit" class="btn btn-spettro">Filtra</button>
+      </noscript>
+
+      {(provincia || tipo) && (
+        <a href={`${base}/gruppi`} class="btn btn-spettro" style="align-self: flex-end;">Rimuovi filtri</a>
+      )}
+    </form>
+
+    {gruppi.length === 0 ? (
+      <div class="gruppi-vuoti" data-anima>
+        <p>Nessun gruppo trovato con questi filtri.</p>
+      </div>
+    ) : (
+      <div class="gruppi-griglia" data-anima>
+        {gruppi.map((gruppo) => (
+          <article class="gruppo-card">
+            <div class="gruppo-logo-contenitore">
+              {gruppo.logo_chiave_r2 ? (
+                <img src={gruppo.logo_chiave_r2.startsWith('/') ? `${base}${gruppo.logo_chiave_r2}` : `${base}/media/${gruppo.logo_chiave_r2}`} alt={`Logo ${gruppo.nome}`} class="gruppo-logo" loading="lazy" />
+              ) : (
+                <div class="gruppo-logo-placeholder">
+                  <span aria-hidden="true">{gruppo.nome.substring(0, 2).toUpperCase()}</span>
+                </div>
+              )}
+            </div>
+            <div class="gruppo-info">
+              <span class="gruppo-badge">{formattaTipo(gruppo.tipo)}</span>
+              <h2 class="gruppo-nome">
+                <a href={`${base}/gruppi/${gruppo.id}`} class="gruppo-link">{gruppo.nome}</a>
+              </h2>
+              <p class="gruppo-luogo">{gruppo.comune} ({gruppo.provincia})</p>
+              <div class="gruppo-azioni">
+                <a href={`${base}/gruppi/${gruppo.id}`} class="btn btn-secondario btn-piccolo">Scheda Gruppo</a>
+              </div>
+            </div>
+          </article>
+        ))}
+      </div>
+    )}
+  </div>
+</LayoutBase>
+
+<style>
+  .gruppi-intestazione { margin-bottom: var(--spazio-10); }
+  .filtri-form { display: flex; gap: var(--spazio-4); margin-bottom: var(--spazio-10); flex-wrap: wrap; align-items: flex-end; }
+  .campo-filtro { display: flex; flex-direction: column; gap: var(--spazio-2); min-width: 12rem; }
+  .gruppi-vuoti { text-align: center; padding: var(--spazio-16); border: 1px dashed var(--colore-bordo); border-radius: var(--raggio-xl); color: var(--colore-testo-secondario); }
+  .gruppi-griglia { display: grid; grid-template-columns: repeat(auto-fill, minmax(20rem, 1fr)); gap: var(--spazio-6); }
+  .gruppo-card { background-color: var(--colore-superficie); border: 1px solid var(--colore-bordo); border-radius: var(--raggio-lg); overflow: hidden; display: flex; flex-direction: column; transition: border-color var(--transizione-normale); }
+  .gruppo-card:hover { border-color: var(--colore-accento-scuro); }
+  .gruppo-logo-contenitore { height: 12rem; background-color: var(--colore-sfondo); display: flex; align-items: center; justify-content: center; overflow: hidden; border-bottom: 1px solid var(--colore-bordo); }
+  .gruppo-logo { width: 100%; height: 100%; object-fit: cover; }
+  .gruppo-logo-placeholder { font-size: var(--font-dimensione-4xl); font-weight: var(--font-peso-bold); color: var(--colore-bordo); }
+  .gruppo-info { padding: var(--spazio-6); display: flex; flex-direction: column; gap: var(--spazio-3); flex: 1; }
+  .gruppo-badge { align-self: flex-start; font-size: var(--font-dimensione-xs); font-weight: var(--font-peso-semibold); text-transform: uppercase; color: var(--colore-accento); border: 1px solid rgba(123, 167, 188, 0.2); background-color: var(--colore-schiacciato); padding: var(--spazio-1) var(--spazio-3); border-radius: var(--raggio-pieno); }
+  .gruppo-nome { font-size: var(--font-dimensione-lg); font-weight: var(--font-peso-semibold); }
+  .gruppo-link { color: var(--colore-testo-primario); text-decoration: none; }
+  .gruppo-link:hover { color: var(--colore-accento); }
+  .gruppo-luogo { color: var(--colore-testo-secondario); font-size: var(--font-dimensione-sm); }
+  .gruppo-azioni { margin-top: auto; padding-top: var(--spazio-4); }
+  .btn-piccolo { font-size: var(--font-dimensione-xs); padding: var(--spazio-2) var(--spazio-4); }
+
+  @media (max-width: 48rem) {
+    .gruppo-info {
+      padding: var(--spazio-4);
+    }
+  }
+</style>
+
+<script>
+  // Submit automatico del form dei filtri al cambio di provincia o tipo.
+  // L'handler è registrato qui invece che inline nell'HTML per evitare di
+  // richiedere 'unsafe-inline' nella direttiva script-src della CSP.
+  const form = document.getElementById("form-filtri-gruppi");
+  if (form instanceof HTMLFormElement) {
+    form.addEventListener("change", (evento) => {
+      if (evento.target instanceof HTMLSelectElement) {
+        form.submit();
+      }
+    });
+  }
+</script>

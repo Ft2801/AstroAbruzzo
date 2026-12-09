@@ -1,0 +1,710 @@
+---
+import { normalizzaBaseUrl } from "@/lib/base-url";
+
+const percorsoCorrente = Astro.url.pathname;
+const account = Astro.locals.account;
+
+const base = normalizzaBaseUrl();
+
+const voci = [
+  { etichetta: "Gruppi", href: `${base}/gruppi` },
+  { etichetta: "Calendario", href: `${base}/calendario` },
+  { etichetta: "Galleria", href: `${base}/galleria` },
+  { etichetta: "Articoli", href: `${base}/articoli` },
+];
+
+function isAttivo(href: string): boolean {
+  if (href === "" || href === "/") {
+    return percorsoCorrente === "/" || percorsoCorrente === `${base}/` || percorsoCorrente === base;
+  }
+  return percorsoCorrente.startsWith(href);
+}
+---
+
+<header class="nav-principale" role="banner">
+  <nav class="contenitore nav-interna" aria-label="Navigazione principale">
+    <a href={`${base}/`} class="nav-logo" aria-label="Astronomia Abruzzese - home">
+      <span class="nav-logo-testo">AstroAbruzzo</span>
+    </a>
+
+    <div class="nav-right-area">
+      <button type="button" id="search-button-trigger" class="nav-search-btn" aria-label="Apri ricerca">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+        </svg>
+      </button>
+
+      <button
+        type="button"
+        class="nav-toggle"
+        aria-expanded="false"
+        aria-controls="nav-menu"
+        aria-label="Apri il menu di navigazione"
+        id="nav-toggle"
+      >
+        <span class="nav-toggle-riga"></span>
+        <span class="nav-toggle-riga"></span>
+        <span class="nav-toggle-riga"></span>
+      </button>
+
+      <ul class="nav-lista" id="nav-menu" role="list">
+        {
+          voci.map((voce) => (
+            <li>
+              <a
+                href={voce.href}
+                class="nav-link"
+                aria-current={isAttivo(voce.href) ? "page" : undefined}
+              >
+                {voce.etichetta}
+              </a>
+            </li>
+          ))
+        }
+        <li class="nav-separatore" aria-hidden="true"></li>
+        <li>
+          {account ? (
+            <a href={`${base}/dashboard`} class="nav-link nav-link-accesso">
+              {account.nome}
+            </a>
+          ) : (
+            <a href={`${base}/login`} class="nav-link nav-link-accesso">Accedi</a>
+          )}
+        </li>
+      </ul>
+    </div>
+  </nav>
+</header>
+
+<!-- Modal di Ricerca -->
+<div
+  id="search-modal"
+  class="search-modal"
+  role="dialog"
+  aria-modal="true"
+  aria-label="Ricerca nel sito"
+  aria-hidden="true"
+>
+  <div class="search-modal-backdrop" id="search-backdrop"></div>
+  <div class="search-modal-container" data-anima data-lenis-prevent>
+    <header class="search-modal-header">
+      <div class="search-input-wrap">
+        <svg class="search-input-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+        </svg>
+        <input
+          type="text"
+          id="search-input"
+          class="search-input"
+          placeholder="Cerca articoli, eventi, gruppi, foto..."
+          autocomplete="off"
+          aria-label="Cerca nel sito"
+        />
+      </div>
+      <button type="button" id="search-close" class="search-close-btn" aria-label="Chiudi ricerca">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line>
+        </svg>
+      </button>
+    </header>
+    <div class="search-results-area" id="search-results">
+      <div class="search-results-empty">Digita almeno due lettere per iniziare...</div>
+    </div>
+  </div>
+</div>
+
+<style>
+  .nav-interna {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--spazio-8);
+  }
+
+  .nav-logo {
+    text-decoration: none;
+    flex-shrink: 0;
+  }
+
+  .nav-logo-testo {
+    font-size: var(--font-dimensione-base);
+    font-weight: var(--font-peso-bold);
+    color: var(--colore-testo-primario);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    transition: color var(--transizione-veloce);
+  }
+
+  .nav-logo:hover .nav-logo-testo {
+    color: var(--colore-accento);
+  }
+
+  .nav-lista {
+    background: var(--colore-superficie);
+    border: 1px solid var(--colore-bordo);
+    border-radius: var(--raggio-pieno);
+  }
+
+  .nav-separatore {
+    width: 1px;
+    height: 1rem;
+    background-color: var(--colore-bordo);
+    flex-shrink: 0;
+  }
+
+  .nav-link-accesso {
+    color: var(--colore-accento) !important;
+  }
+
+  .nav-link-accesso:hover {
+    color: var(--colore-accento-chiaro) !important;
+  }
+
+  .nav-toggle {
+    display: none;
+    flex-direction: column;
+    gap: 5px;
+    padding: var(--spazio-2);
+    background: none;
+    border: none;
+    cursor: pointer;
+    border-radius: var(--raggio-sm);
+  }
+
+  .nav-toggle:focus-visible {
+    outline: 1px solid var(--colore-accento);
+    outline-offset: 3px;
+  }
+
+  .nav-toggle-riga {
+    display: block;
+    width: 1.25rem;
+    height: 1px;
+    background-color: var(--colore-testo-secondario);
+    transition: transform var(--transizione-normale), opacity var(--transizione-normale);
+  }
+
+  .nav-toggle[aria-expanded="true"] .nav-toggle-riga:nth-child(1) {
+    transform: translateY(6px) rotate(45deg);
+  }
+
+  .nav-toggle[aria-expanded="true"] .nav-toggle-riga:nth-child(2) {
+    opacity: 0;
+  }
+
+  .nav-toggle[aria-expanded="true"] .nav-toggle-riga:nth-child(3) {
+    transform: translateY(-6px) rotate(-45deg);
+  }
+
+  @media (max-width: 48rem) {
+    .nav-toggle {
+      display: flex;
+    }
+
+    .nav-lista {
+      position: fixed;
+      top: 4.5rem;
+      left: 0;
+      right: 0;
+      background-color: var(--colore-superficie);
+      border-bottom: 1px solid var(--colore-bordo);
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 0;
+      padding: var(--spazio-4) 0;
+      transform: translateY(-110%);
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition:
+        transform var(--transizione-normale),
+        opacity var(--transizione-normale),
+        visibility var(--transizione-normale);
+      z-index: calc(var(--z-navigazione) - 10);
+      border-radius: 0;
+      backdrop-filter: none;
+      border: none;
+      border-bottom: 1px solid var(--colore-bordo);
+    }
+
+    .nav-lista.aperto {
+      transform: translateY(0);
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+    }
+
+    .nav-lista li {
+      width: 100%;
+    }
+
+    .nav-link {
+      display: block;
+      padding: var(--spazio-4) var(--spazio-6);
+      width: 100%;
+    }
+
+    .nav-separatore {
+      width: 100%;
+      height: 1px;
+      margin-block: var(--spazio-2);
+    }
+  }
+
+  /* ── AREA CONTROLLI DESTRA ─────────────────────── */
+  .nav-right-area {
+    display: flex;
+    align-items: center;
+    gap: var(--spazio-4);
+  }
+
+  .nav-search-btn {
+    background: none;
+    border: none;
+    color: var(--colore-testo-secondario);
+    cursor: pointer;
+    padding: var(--spazio-2);
+    border-radius: var(--raggio-sm);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: color var(--transizione-veloce), background-color var(--transizione-veloce);
+  }
+
+  .nav-search-btn:hover {
+    color: var(--colore-testo-primario);
+    background-color: var(--colore-schiacciato);
+  }
+
+  /* ── MODAL DI RICERCA DRAWER ─────────────────── */
+  .search-modal {
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-overlay);
+    display: flex;
+    align-items: stretch;
+    justify-content: flex-end;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: opacity 250ms ease, visibility 250ms ease;
+  }
+
+  .search-modal.aperto {
+    opacity: 1;
+    visibility: visible;
+    pointer-events: all;
+  }
+
+  .search-modal-backdrop {
+    position: absolute;
+    inset: 0;
+    background-color: rgba(8, 11, 16, 0.85);
+    backdrop-filter: blur(8px);
+  }
+
+  .search-modal-container {
+    position: relative;
+    width: 100%;
+    max-width: 480px;
+    background-color: var(--colore-superficie-elevata);
+    border-left: 1px solid var(--colore-bordo);
+    box-shadow: var(--ombra-lg);
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    height: 100dvh;
+    overflow: hidden;
+    transform: translateX(100%);
+    transition: transform 300ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .search-modal.aperto .search-modal-container {
+    transform: translateX(0);
+  }
+
+  .search-modal-header {
+    display: flex;
+    align-items: center;
+    padding: var(--spazio-6) var(--spazio-6) var(--spazio-4);
+    border-bottom: 1px solid var(--colore-bordo);
+    gap: var(--spazio-3);
+  }
+
+  .search-input-wrap {
+    display: flex;
+    align-items: center;
+    flex: 1;
+    gap: var(--spazio-3);
+    background-color: var(--colore-superficie);
+    border: 1px solid var(--colore-bordo);
+    border-radius: var(--raggio-md);
+    padding: var(--spazio-2) var(--spazio-4);
+    transition: border-color var(--transizione-veloce);
+  }
+
+  .search-input-wrap:focus-within {
+    border-color: var(--colore-accento);
+  }
+
+  .search-input-icon {
+    color: var(--colore-testo-secondario);
+    flex-shrink: 0;
+  }
+
+  .search-input {
+    width: 100%;
+    background: none;
+    border: none;
+    color: var(--colore-testo-primario);
+    font-size: var(--font-dimensione-base);
+    outline: none;
+  }
+
+  .search-close-btn {
+    color: var(--colore-testo-secondario);
+    cursor: pointer;
+    padding: var(--spazio-2);
+    border-radius: var(--raggio-sm);
+    display: flex;
+    align-items: center;
+    transition: color var(--transizione-veloce), background-color var(--transizione-veloce);
+  }
+
+  .search-close-btn:hover {
+    color: var(--colore-testo-primario);
+    background-color: var(--colore-schiacciato);
+  }
+
+  .search-results-area {
+    flex: 1;
+    overflow-y: auto;
+    padding: 0 var(--spazio-6) var(--spazio-6);
+  }
+
+  .search-results-empty {
+    text-align: center;
+    padding: var(--spazio-10);
+    color: var(--colore-testo-secondario);
+    font-size: var(--font-dimensione-sm);
+  }
+
+  :global(html.search-open),
+  :global(body.search-open) {
+    overflow: hidden !important;
+    height: 100vh !important;
+  }
+
+  .search-results-area :global(.search-result-item) {
+    display: block;
+    padding-block: var(--spazio-5);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+    text-decoration: none;
+    color: inherit;
+    transition: background-color var(--transizione-veloce);
+  }
+
+  .search-results-area :global(.search-result-item:last-child) {
+    border-bottom: none;
+  }
+
+  .search-results-area :global(.search-result-item:hover) {
+    background-color: var(--colore-schiacciato);
+    margin-inline: calc(-1 * var(--spazio-6));
+    padding-inline: var(--spazio-6);
+  }
+
+  .search-results-area :global(.search-result-info) {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spazio-1);
+  }
+
+  .search-results-area :global(.search-result-header) {
+    display: flex;
+    align-items: center;
+    gap: var(--spazio-2);
+    font-size: var(--font-dimensione-xs);
+    margin-bottom: 2px;
+  }
+
+  .search-results-area :global(.search-result-sezione) {
+    font-weight: var(--font-peso-semibold);
+    text-transform: uppercase;
+    color: var(--colore-accento-chiaro);
+    letter-spacing: 0.05em;
+  }
+
+  .search-results-area :global(.search-result-separatore) {
+    color: var(--colore-testo-disabilitato);
+  }
+
+  .search-results-area :global(.search-result-meta) {
+    color: var(--colore-testo-secondario);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .search-results-area :global(.search-result-titolo) {
+    font-size: var(--font-dimensione-base);
+    font-weight: var(--font-peso-semibold);
+    color: var(--colore-testo-primario);
+    line-height: var(--altezza-riga-stretta);
+  }
+
+  .search-results-area :global(.search-result-snippet) {
+    font-size: var(--font-dimensione-sm);
+    color: var(--colore-testo-secondario);
+    line-height: 1.4;
+    margin-top: 2px;
+  }
+
+  /* Evidenziazione delicata */
+  .search-results-area :global(.ricerca-evidenziato) {
+    background-color: rgba(103, 141, 195, 0.28);
+    color: #fff;
+    padding: 0 2px;
+    border-radius: var(--raggio-sm);
+    font-weight: inherit;
+  }
+</style>
+
+<script>
+  import { normalizzaBaseUrl } from "@/lib/base-url";
+
+  const base = normalizzaBaseUrl();
+
+  interface RisultatoRicerca {
+    tipo: string;
+    id: number | string;
+    titolo: string;
+    sottotitolo?: string;
+    url: string;
+  }
+
+  interface RispostaRicerca {
+    articoli?: RisultatoRicerca[];
+    eventi?: RisultatoRicerca[];
+    gruppi?: RisultatoRicerca[];
+    fotografie?: RisultatoRicerca[];
+    totale?: number;
+  }
+
+  // Escape HTML per prevenire XSS quando interpoliamo campi DB nel DOM.
+  function escapaHtml(testo: string | null | undefined): string {
+    if (testo == null) return "";
+    return String(testo)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  const toggle = document.getElementById("nav-toggle");
+  const menu = document.getElementById("nav-menu");
+
+  if (toggle && menu) {
+    toggle.addEventListener("click", () => {
+      const aperto = menu.classList.toggle("aperto");
+      toggle.setAttribute("aria-expanded", String(aperto));
+      toggle.setAttribute(
+        "aria-label",
+        aperto ? "Chiudi il menu di navigazione" : "Apri il menu di navigazione"
+      );
+    });
+
+    document.addEventListener("click", (evento) => {
+      const target = evento.target as Node | null;
+      if (target && !toggle.contains(target) && !menu.contains(target)) {
+        menu.classList.remove("aperto");
+        toggle.setAttribute("aria-expanded", "false");
+        toggle.setAttribute("aria-label", "Apri il menu di navigazione");
+      }
+    });
+
+    document.addEventListener("keydown", (evento) => {
+      if (evento.key === "Escape" && menu.classList.contains("aperto")) {
+        menu.classList.remove("aperto");
+        toggle.setAttribute("aria-expanded", "false");
+        toggle.setAttribute("aria-label", "Apri il menu di navigazione");
+        toggle.focus();
+      }
+    });
+  }
+
+  // ── LOGICA DI RICERCA ──────────────────────────────────
+  const searchTrigger = document.getElementById("search-button-trigger");
+  const searchModal = document.getElementById("search-modal");
+  const searchClose = document.getElementById("search-close");
+  const searchBackdrop = document.getElementById("search-backdrop");
+  const searchInput = document.getElementById("search-input") as HTMLInputElement | null;
+  const searchResults = document.getElementById("search-results");
+
+  function apriRicerca(): void {
+    if (!searchModal) return;
+    searchModal.classList.add("aperto");
+    searchModal.removeAttribute("aria-hidden");
+    document.documentElement.classList.add("search-open");
+    document.body.classList.add("search-open");
+    setTimeout(() => {
+      if (searchInput) {
+        searchInput.focus();
+      }
+    }, 80);
+  }
+
+  function chiudiRicerca(): void {
+    if (!searchModal) return;
+    searchModal.classList.remove("aperto");
+    searchModal.setAttribute("aria-hidden", "true");
+    document.documentElement.classList.remove("search-open");
+    document.body.classList.remove("search-open");
+    if (searchInput) {
+      searchInput.value = "";
+    }
+    resetRisultati();
+  }
+
+  searchTrigger?.addEventListener("click", apriRicerca);
+  searchClose?.addEventListener("click", chiudiRicerca);
+  searchBackdrop?.addEventListener("click", chiudiRicerca);
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && searchModal?.classList.contains("aperto")) {
+      chiudiRicerca();
+    }
+  });
+
+  function escapeRegExp(stringa: string): string {
+    return stringa.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+
+  function evidenzia(testo: string, termine: string): string {
+    if (!termine || !testo) return escapaHtml(testo || "");
+    // Split sul termine cercato con gruppo di cattura: il risultato include
+    // i match come elementi separati. Escape di ogni parte separatamente:
+    // i match vengono avvolti nei tag <mark> (che restano HTML), il resto
+    // viene escapato. Applicare la regex sul testo grezzo (non escapato)
+    // previene che il termine cercato possa rompere entità HTML: ad
+    // esempio, cercando "amp" su testo che contiene "&", l'escape produrrebbe
+    // "&amp;" e la regex matcherebbe "amp" rompendo l'entità.
+    const regex = new RegExp(`(${escapeRegExp(termine)})`, 'gi');
+    const termineLower = termine.toLowerCase();
+    return testo.split(regex).map((parte) => {
+      if (parte.toLowerCase() === termineLower) {
+        return `<mark class="ricerca-evidenziato">${escapaHtml(parte)}</mark>`;
+      }
+      return escapaHtml(parte);
+    }).join("");
+  }
+
+  // Costruisce un URL sicuro per href: ammette solo http(s), path relativo o anchor.
+  // I data: URL (inclusi data:image/svg+xml) sono esclusi perché possono
+  // veicolare SVG con script embedded (onload, ecc.).
+  function urlSicuro(url: unknown): string {
+    const u = String(url ?? "");
+    if (/^https?:\/\//i.test(u) || u.startsWith("/") && !u.startsWith("//") || u.startsWith("#")) {
+      return escapaHtml(u);
+    }
+    return "#";
+  }
+
+  function getTipoEtichetta(tipo: string): string {
+    if (tipo === "articolo") return "Articolo";
+    if (tipo === "evento") return "Evento";
+    if (tipo === "gruppo") return "Gruppo astronomico";
+    if (tipo === "fotografia") return "Fotografia";
+    return tipo;
+  }
+
+  function resetRisultati(): void {
+    if (!searchResults) return;
+    searchResults.innerHTML = '<div class="search-results-empty">Digita almeno due lettere per iniziare...</div>';
+  }
+
+  function renderRisultati(risultati: RisultatoRicerca[], termine: string): void {
+    if (!searchResults) return;
+    const totale = risultati.length;
+    if (totale === 0) {
+      searchResults.innerHTML = `<div class="search-results-empty">Nessun risultato trovato per "${escapaHtml(termine)}"</div>`;
+      return;
+    }
+
+    searchResults.innerHTML = risultati.map(item => {
+      const titoloEvidenziato = evidenzia(item.titolo || "", termine);
+      const tipoEtichetta = getTipoEtichetta(item.tipo);
+      const hrefSicuro = urlSicuro(item.url);
+      const sottotitoloEscapato = item.sottotitolo ? escapaHtml(item.sottotitolo) : "";
+
+      return `
+        <a href="${hrefSicuro}" class="search-result-item">
+          <div class="search-result-info">
+            <div class="search-result-header">
+              <span class="search-result-sezione">${escapaHtml(tipoEtichetta)}</span>
+              ${sottotitoloEscapato ? `
+                <span class="search-result-separatore">•</span>
+                <span class="search-result-meta">${sottotitoloEscapato}</span>
+              ` : ""}
+            </div>
+            <h4 class="search-result-titolo">${titoloEvidenziato}</h4>
+          </div>
+        </a>
+      `;
+    }).join("");
+  }
+
+  let timerDebounce: ReturnType<typeof setTimeout> | null = null;
+  let richiestaInCorso = 0;
+
+  async function eseguiRicerca(query: string): Promise<void> {
+    if (!searchResults) return;
+    const q = String(query || "").trim();
+
+    if (q.length < 2) {
+      resetRisultati();
+      return;
+    }
+
+    const idRichiesta = ++richiestaInCorso;
+
+    searchResults.innerHTML = '<div class="search-results-empty">Ricerca in corso...</div>';
+
+    try {
+      const url = `${base}/api/ricerca?q=${encodeURIComponent(q)}`;
+      const risposta = await fetch(url, { headers: { "Accept": "application/json" } });
+
+      if (idRichiesta !== richiestaInCorso) return;
+
+      if (!risposta.ok) {
+        searchResults.innerHTML = `<div class="search-results-empty">Errore durante la ricerca. Riprova.</div>`;
+        return;
+      }
+
+      const dati = (await risposta.json()) as RispostaRicerca;
+      const aggregati: RisultatoRicerca[] = [
+        ...(dati.articoli ?? []),
+        ...(dati.eventi ?? []),
+        ...(dati.gruppi ?? []),
+        ...(dati.fotografie ?? []),
+      ];
+
+      renderRisultati(aggregati, q);
+    } catch {
+      if (idRichiesta !== richiestaInCorso) return;
+      searchResults.innerHTML = `<div class="search-results-empty">Errore di rete. Riprova.</div>`;
+    }
+  }
+
+  searchInput?.addEventListener("input", (e) => {
+    const target = e.target as HTMLInputElement | null;
+    const valore = target?.value ?? "";
+    if (timerDebounce) {
+      clearTimeout(timerDebounce);
+    }
+    timerDebounce = setTimeout(() => {
+      eseguiRicerca(valore);
+    }, 200);
+  });
+</script>

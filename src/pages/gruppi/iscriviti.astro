@@ -1,0 +1,58 @@
+---
+/*
+  Pagina pubblica di iscrizione per nuovi gruppi.
+  Non richiede autenticazione.
+  Carica il widget Turnstile tramite script CDN.
+*/
+
+import LayoutBase from "@/layouts/LayoutBase.astro";
+import FormIscrizioneGruppo from "@/components/FormIscrizioneGruppo.svelte";
+
+const turnstileSiteKey = import.meta.env.TURNSTILE_SITE_KEY ?? "";
+const isDemo = import.meta.env.GITHUB_PAGES === "true";
+---
+
+<LayoutBase
+  titolo="Iscriviti come gruppo"
+  descrizione="Registra il tuo gruppo astronomico abruzzese nel portale AstroAbruzzo."
+>
+  <!-- Script Turnstile: caricato solo su questa pagina -->
+  <script
+    is:inline
+    src="https://challenges.cloudflare.com/turnstile/v0/api.js"
+    async
+    defer
+  ></script>
+
+  <div class="contenitore contenitore-stretto" style="padding-block: var(--spazio-20);">
+    <div class="iscrizione-intestazione" data-anima>
+      <h1 class="titolo-pagina">Iscriviti come gruppo</h1>
+      <p class="testo-secondario" style="margin-top: var(--spazio-4);">
+        Compila il modulo per registrare il tuo gruppo astronomico nel portale
+        AstroAbruzzo. La richiesta sarà esaminata dall'amministratore del
+        portale. Riceverai una notifica all'indirizzo email fornito.
+      </p>
+    </div>
+
+    <div class="iscrizione-card" data-anima>
+      <FormIscrizioneGruppo
+        client:load
+        turnstileSiteKey={turnstileSiteKey}
+        isDemo={isDemo}
+      />
+    </div>
+  </div>
+</LayoutBase>
+
+<style>
+  .iscrizione-intestazione {
+    margin-bottom: var(--spazio-10);
+  }
+
+  .iscrizione-card {
+    background-color: var(--colore-superficie);
+    border: 1px solid var(--colore-bordo);
+    border-radius: var(--raggio-xl);
+    padding: var(--spazio-8);
+  }
+</style>

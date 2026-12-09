@@ -1,0 +1,280 @@
+---
+/*
+  Pagina pubblica /galleria
+  Griglia di fotografie approvate, 24 per pagina, ordinate per pubblicata_il DESC.
+  Filtrabili per gruppo tramite parametro query ?gruppo=ID.
+  Paginazione classica tramite parametro query ?pagina=N.
+*/
+
+import LayoutBase from "@/layouts/LayoutBase.astro";
+import Paginazione from "@/components/Paginazione.svelte";
+import { trovaFotografieApprovate } from "@/lib/db";
+import { normalizzaBaseUrl } from "@/lib/base-url";
+
+const base = normalizzaBaseUrl();
+
+const PER_PAGINA = 24;
+
+// Parametri query validati
+const paginaRaw = Astro.url.searchParams.get("pagina");
+const gruppoRaw = Astro.url.searchParams.get("gruppo");
+
+let pagina = paginaRaw ? parseInt(paginaRaw, 10) : 1;
+if (isNaN(pagina) || pagina < 1) pagina = 1;
+
+let idGruppoFiltro: number | undefined;
+if (gruppoRaw) {
+  const parsed = parseInt(gruppoRaw, 10);
+  if (!isNaN(parsed) && parsed > 0) idGruppoFiltro = parsed;
+}
+
+const env = Astro.locals.runtime?.env;
+const { fotografie, totale } = env
+  ? await trovaFotografieApprovate(
+      env.DB as D1Database,
+      pagina,
+      PER_PAGINA,
+      idGruppoFiltro
+    )
+  : { fotografie: [], totale: 0 };
+
+const totalePagine = Math.ceil(totale / PER_PAGINA);
+
+// Assicura che la pagina richiesta non superi il totale
+if (pagina > totalePagine && totalePagine > 0) {
+  return Astro.redirect(`${base}/galleria?pagina=${totalePagine}${idGruppoFiltro ? `&gruppo=${idGruppoFiltro}` : ""}`);
+}
+
+function costruisciUrl(p: number): string {
+  const params = new URLSearchParams();
+  params.set("pagina", String(p));
+  if (idGruppoFiltro) params.set("gruppo", String(idGruppoFiltro));
+  return `${base}/galleria?${params.toString()}`;
+}
+
+const account = Astro.locals.account;
+
+// Nome del gruppo per il filtro attivo
+let nomeGruppoFiltro: string | null = null;
+if (idGruppoFiltro && env) {
+  const rigaGruppo = await env.DB.prepare(
+    `SELECT nome FROM gruppi WHERE id = ? AND stato = 'approvato'`
+  )
+    .bind(idGruppoFiltro)
+    .first<{ nome: string }>();
+  nomeGruppoFiltro = rigaGruppo?.nome ?? null;
+}
+---
+
+<LayoutBase
+  titolo={idGruppoFiltro && nomeGruppoFiltro
+    ? `Galleria - ${nomeGruppoFiltro}`
+    : "Galleria fotografie"}
+  descrizione="Fotografie astronomiche della comunità abruzzese."
+>
+  <div class="contenitore" style="padding-block: var(--spazio-20);">
+
+    <div class="galleria-intestazione" data-anima>
+      <div class="galleria-titolo-area">
+        <h1 class="titolo-pagina">
+          {idGruppoFiltro && nomeGruppoFiltro
+            ? `Galleria - ${nomeGruppoFiltro}`
+            : "Galleria fotografie"}
+        </h1>
+        {idGruppoFiltro && (
+          <a href={`${base}/galleria`} class="btn btn-spettro btn-piccolo">
+            Rimuovi filtro
+          </a>
+        )}
+      </div>
+      <div class="galleria-intestazione-azioni">
+        <p class="testo-secondario">
+          {totale === 0
+            ? "Nessuna fotografia disponibile."
+            : `${totale} fotografia${totale !== 1 ? "e" : ""}`}
+        </p>
+        {account && (
+          <a href={`${base}/galleria/nuova`} class="btn btn-primario">
+            Pubblica fotografia
+          </a>
+        )}
+      </div>
+    </div>
+
+    {fotografie.length === 0 ? (
+      <div class="galleria-vuota" data-anima>
+        <p class="galleria-vuota-testo">
+          {idGruppoFiltro
+            ? "Nessuna fotografia per questo gruppo."
+            : "La galleria è ancora vuota."}
+        </p>
+        {account && (
+          <a
+            href={`${base}/galleria/nuova`}
+            class="btn btn-secondario"
+            style="margin-top: var(--spazio-6);"
+          >
+            Pubblica la prima fotografia
+          </a>
+        )}
+      </div>
+    ) : (
+      <>
+        <div class="galleria-griglia" data-anima>
+          {fotografie.map((foto) => (
+            <article class="foto-card">
+              <a
+                href={`${base}/galleria/${foto.id}`}
+                class="foto-card-link"
+                aria-label={`${foto.titolo} di ${foto.nome_autore} ${foto.cognome_autore}`}
+              >
+                <div class="foto-card-immagine-contenitore">
+                  <img
+                    src={foto.chiave_r2.startsWith('/') ? `${base}${foto.chiave_r2}` : `${base}/media/${foto.chiave_r2}`}
+                    alt={foto.titolo}
+                    class="foto-card-immagine"
+                    loading="lazy"
+                    decoding="async"
+                  />
+                </div>
+                <div class="foto-card-info">
+                  <h2 class="foto-card-titolo">{foto.titolo}</h2>
+                  <p class="foto-card-autore">
+                    {foto.nome_autore} {foto.cognome_autore}
+                  </p>
+                  <p class="foto-card-gruppo">{foto.nome_gruppo}</p>
+                </div>
+              </a>
+            </article>
+          ))}
+        </div>
+
+        <Paginazione
+          paginaCorrente={pagina}
+          totalePagine={totalePagine}
+          costruisciUrl={costruisciUrl}
+          etichettaAriaLabel="Navigazione galleria"
+        />
+      </>
+    )}
+  </div>
+</LayoutBase>
+
+<style>
+  .galleria-intestazione {
+    margin-bottom: var(--spazio-10);
+  }
+
+  .galleria-titolo-area {
+    display: flex;
+    align-items: center;
+    gap: var(--spazio-4);
+    margin-bottom: var(--spazio-4);
+    flex-wrap: wrap;
+  }
+
+  .galleria-intestazione-azioni {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--spazio-4);
+    flex-wrap: wrap;
+  }
+
+  .btn-piccolo {
+    padding: var(--spazio-2) var(--spazio-4);
+    font-size: var(--font-dimensione-xs);
+  }
+
+  .galleria-vuota {
+    text-align: center;
+    padding: var(--spazio-20) var(--spazio-8);
+    border: 1px dashed var(--colore-bordo);
+    border-radius: var(--raggio-xl);
+  }
+
+  .galleria-vuota-testo {
+    font-size: var(--font-dimensione-lg);
+    color: var(--colore-testo-secondario);
+  }
+
+  /* Griglia fotografie */
+  .galleria-griglia {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+    gap: var(--spazio-4);
+  }
+
+  .foto-card {
+    background-color: var(--colore-superficie);
+    border: 1px solid var(--colore-bordo);
+    border-radius: var(--raggio-lg);
+    overflow: hidden;
+    transition: border-color var(--transizione-normale);
+  }
+
+  .foto-card:hover {
+    border-color: var(--colore-accento-scuro);
+  }
+
+  .foto-card-link {
+    display: block;
+    text-decoration: none;
+    color: inherit;
+  }
+
+  .foto-card-immagine-contenitore {
+    aspect-ratio: 4 / 3;
+    overflow: hidden;
+    background-color: var(--colore-sfondo);
+  }
+
+  .foto-card-immagine {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transition: transform var(--transizione-lenta);
+  }
+
+  .foto-card:hover .foto-card-immagine {
+    transform: scale(1.04);
+  }
+
+  .foto-card-info {
+    padding: var(--spazio-6);
+  }
+
+  .foto-card-titolo {
+    font-size: var(--font-dimensione-base);
+    font-weight: var(--font-peso-semibold);
+    color: var(--colore-testo-primario);
+    margin-bottom: var(--spazio-1);
+    line-height: var(--altezza-riga-stretta);
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+
+  .foto-card-autore {
+    font-size: var(--font-dimensione-sm);
+    color: var(--colore-testo-secondario);
+    margin-bottom: var(--spazio-1);
+  }
+
+  .foto-card-gruppo {
+    font-size: var(--font-dimensione-xs);
+    color: var(--colore-testo-disabilitato);
+  }
+
+  @media (max-width: 36rem) {
+    .galleria-griglia {
+      grid-template-columns: repeat(2, 1fr);
+      gap: var(--spazio-3);
+    }
+
+    .foto-card-info {
+      padding: var(--spazio-3);
+    }
+  }
+</style>

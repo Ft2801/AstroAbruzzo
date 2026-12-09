@@ -1,0 +1,365 @@
+---
+/*
+  Pagina /admin/fotografie/in-attesa
+  Super_admin vede tutte, moderatore solo quelle del proprio gruppo.
+*/
+
+import LayoutBase from "@/layouts/LayoutBase.astro";
+import { requireAuth, haRuolo } from "@/lib/auth";
+
+const base = import.meta.env.BASE_URL === "/" ? "" : import.meta.env.BASE_URL;
+
+const account = requireAuth(Astro.locals);
+
+const isSuperAdmin = haRuolo(account, "super_admin");
+const isModeratore = account.ruolo === "moderatore_gruppo" || account.ruolo === "referente_principale";
+
+if (!isSuperAdmin && !isModeratore) {
+  return Astro.redirect(`${base}/dashboard`);
+}
+
+const env = Astro.locals.runtime?.env;
+if (!env) return Astro.redirect(`${base}/login`);
+const db = env.DB as D1Database;
+
+// Query fotografie in attesa con join su autore e gruppo
+let query: string;
+let parametri: (number | string)[];
+
+if (isSuperAdmin) {
+  query = `
+    SELECT f.*,
+           ac.nome as nome_autore, ac.cognome as cognome_autore,
+           g.nome as nome_gruppo
+    FROM fotografie f
+    JOIN account ac ON f.id_autore = ac.id
+    JOIN gruppi g ON f.id_gruppo = g.id
+    WHERE f.stato_moderazione = 'in_attesa'
+    ORDER BY f.creata_il ASC
+  `;
+  parametri = [];
+} else {
+  query = `
+    SELECT f.*,
+           ac.nome as nome_autore, ac.cognome as cognome_autore,
+           g.nome as nome_gruppo
+    FROM fotografie f
+    JOIN account ac ON f.id_autore = ac.id
+    JOIN gruppi g ON f.id_gruppo = g.id
+    WHERE f.stato_moderazione = 'in_attesa'
+      AND f.id_gruppo = ?
+    ORDER BY f.creata_il ASC
+  `;
+  parametri = [account.id_gruppo ?? 0];
+}
+
+type FotografiaAdmin = {
+  id: number;
+  titolo: string;
+  chiave_r2: string;
+  didascalia: string | null;
+  creata_il: string;
+  nome_autore: string;
+  cognome_autore: string;
+  nome_gruppo: string;
+};
+
+const risultato = await db
+  .prepare(query)
+  .bind(...parametri)
+  .all<FotografiaAdmin>();
+
+const fotografie = risultato.results;
+---
+
+<LayoutBase titolo="Fotografie in attesa di moderazione">
+  <div class="contenitore" style="padding-block: var(--spazio-20);">
+
+    <div class="pagina-intestazione" data-anima>
+      <div>
+        <h1 class="titolo-pagina">Fotografie in attesa</h1>
+        <p class="testo-secondario" style="margin-top: var(--spazio-3);">
+          {fotografie.length === 0
+            ? "Nessuna fotografia in attesa di moderazione."
+            : `${fotografie.length} fotografia${fotografie.length !== 1 ? "e" : ""} da esaminare.`}
+        </p>
+      </div>
+      <a href={`${base}/dashboard`} class="btn btn-spettro">Dashboard</a>
+    </div>
+
+    {fotografie.length > 0 && (
+      <div class="foto-moderazione-griglia" data-anima>
+        {fotografie.map((foto) => (
+          <article class="foto-moderazione-card" id={`foto-${foto.id}`}>
+            <div class="foto-moderazione-immagine-contenitore">
+              <img
+                src={foto.chiave_r2.startsWith('/') ? `${base}${foto.chiave_r2}` : `${base}/media/${foto.chiave_r2}`}
+                alt={foto.titolo}
+                class="foto-moderazione-immagine"
+                loading="lazy"
+              />
+            </div>
+
+            <div class="foto-moderazione-info">
+              <h2 class="foto-moderazione-titolo">{foto.titolo}</h2>
+              <dl class="foto-moderazione-meta">
+                <div class="foto-meta-voce">
+                  <dt>Autore</dt>
+                  <dd>{foto.nome_autore} {foto.cognome_autore}</dd>
+                </div>
+                <div class="foto-meta-voce">
+                  <dt>Gruppo</dt>
+                  <dd>{foto.nome_gruppo}</dd>
+                </div>
+                <div class="foto-meta-voce">
+                  <dt>Inviata il</dt>
+                  <dd>{new Date(foto.creata_il).toLocaleDateString("it-IT")}</dd>
+                </div>
+              </dl>
+              {foto.didascalia && (
+                <p class="foto-moderazione-didascalia">{foto.didascalia}</p>
+              )}
+            </div>
+
+            <div class="foto-moderazione-azioni">
+              <form
+                class="form-azione-inline"
+                data-azione="approva"
+                data-id={foto.id}
+                data-titolo={foto.titolo}
+              >
+                <div class="campo-form">
+                  <label class="etichetta" for={`nota-approva-${foto.id}`}>Nota (opzionale)</label>
+                  <input
+                    id={`nota-approva-${foto.id}`}
+                    type="text"
+                    class="input"
+                    name="nota"
+                    placeholder="Nota interna sull'approvazione..."
+                  />
+                </div>
+                <button type="submit" class="btn btn-primario">Approva</button>
+              </form>
+
+              <form
+                class="form-azione-inline"
+                data-azione="rifiuta"
+                data-id={foto.id}
+                data-titolo={foto.titolo}
+              >
+                <div class="campo-form">
+                  <label class="etichetta" for={`nota-rifiuta-${foto.id}`}>Motivazione rifiuto (opzionale)</label>
+                  <input
+                    id={`nota-rifiuta-${foto.id}`}
+                    type="text"
+                    class="input"
+                    name="nota"
+                    placeholder="Motivazione del rifiuto..."
+                  />
+                </div>
+                <button type="submit" class="btn btn-pericolo">Rifiuta</button>
+              </form>
+
+              <div
+                class="foto-feedback"
+                id={`feedback-${foto.id}`}
+                role="status"
+                aria-live="polite"
+              ></div>
+            </div>
+          </article>
+        ))}
+      </div>
+    )}
+  </div>
+</LayoutBase>
+
+<style>
+  .pagina-intestazione {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--spazio-6);
+    margin-bottom: var(--spazio-10);
+    flex-wrap: wrap;
+  }
+
+  .foto-moderazione-griglia {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(22rem, 1fr));
+    gap: var(--spazio-6);
+  }
+
+  .foto-moderazione-card {
+    background-color: var(--colore-superficie);
+    border: 1px solid var(--colore-bordo);
+    border-radius: var(--raggio-xl);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .foto-moderazione-immagine-contenitore {
+    aspect-ratio: 4 / 3;
+    background-color: var(--colore-sfondo);
+    overflow: hidden;
+  }
+
+  .foto-moderazione-immagine {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .foto-moderazione-info {
+    padding: var(--spazio-6);
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: var(--spazio-4);
+  }
+
+  .foto-moderazione-titolo {
+    font-size: var(--font-dimensione-lg);
+    font-weight: var(--font-peso-semibold);
+    color: var(--colore-testo-primario);
+  }
+
+  .foto-moderazione-meta {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spazio-2);
+  }
+
+  .foto-meta-voce {
+    display: flex;
+    gap: var(--spazio-2);
+    font-size: var(--font-dimensione-sm);
+  }
+
+  .foto-meta-voce dt {
+    color: var(--colore-testo-disabilitato);
+    min-width: 4rem;
+    flex-shrink: 0;
+  }
+
+  .foto-meta-voce dd {
+    color: var(--colore-testo-secondario);
+  }
+
+  .foto-moderazione-didascalia {
+    font-size: var(--font-dimensione-sm);
+    color: var(--colore-testo-secondario);
+    font-style: italic;
+    line-height: var(--altezza-riga-larga);
+  }
+
+  .foto-moderazione-azioni {
+    padding: var(--spazio-4) var(--spazio-6) var(--spazio-6);
+    border-top: 1px solid var(--colore-bordo);
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--spazio-4);
+  }
+
+  .form-azione-inline {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spazio-2);
+  }
+
+  .foto-feedback {
+    grid-column: 1 / -1;
+    font-size: var(--font-dimensione-sm);
+  }
+
+  .foto-feedback:not(:empty) {
+    padding: var(--spazio-3) var(--spazio-4);
+    border-radius: var(--raggio-md);
+    border: 1px solid;
+  }
+
+  .foto-feedback.ok {
+    background-color: rgba(76, 175, 125, 0.08);
+    border-color: rgba(76, 175, 125, 0.3);
+    color: var(--colore-successo);
+  }
+
+  .foto-feedback.errore {
+    background-color: rgba(224, 82, 82, 0.08);
+    border-color: rgba(224, 82, 82, 0.3);
+    color: var(--colore-errore-testo);
+  }
+</style>
+
+<script>
+  const base = import.meta.env.BASE_URL === "/" ? "" : import.meta.env.BASE_URL;
+
+  document.querySelectorAll<HTMLFormElement>(".form-azione-inline").forEach((form) => {
+    form.addEventListener("submit", async (evento) => {
+      evento.preventDefault();
+
+      const azione = form.dataset["azione"] as "approva" | "rifiuta";
+      const id = form.dataset["id"];
+      const titolo = form.dataset["titolo"] ?? "questa fotografia";
+
+      if (!id || !azione) return;
+
+      const btnSubmit = form.querySelector<HTMLButtonElement>("button[type='submit']");
+      const feedbackEl = document.getElementById(`feedback-${id}`);
+
+      if (azione === "rifiuta") {
+        const confermato = window.confirm(
+          `Stai per rifiutare la fotografia "${titolo}". Continuare?`
+        );
+        if (!confermato) return;
+      }
+
+      if (btnSubmit) {
+        btnSubmit.disabled = true;
+        btnSubmit.textContent = "In corso...";
+      }
+
+      const datiForm = new FormData(form);
+      const nota = (datiForm.get("nota") as string | null)?.trim() || null;
+
+      try {
+        const risposta = await fetch(`${base}/api/admin/fotografie/${id}/${azione}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ nota }),
+        });
+
+        const dati = await risposta.json() as { errore?: string };
+
+        if (risposta.ok) {
+          const card = document.getElementById(`foto-${id}`);
+          if (card) {
+            card.style.transition = "opacity 0.3s ease, transform 0.3s ease";
+            card.style.opacity = "0";
+            card.style.transform = "translateY(-8px)";
+            setTimeout(() => card.remove(), 300);
+          }
+        } else {
+          if (feedbackEl) {
+            feedbackEl.textContent = dati.errore ?? "Errore durante l'operazione.";
+            feedbackEl.className = "foto-feedback errore";
+          }
+          if (btnSubmit) {
+            btnSubmit.disabled = false;
+            btnSubmit.textContent = azione === "approva" ? "Approva" : "Rifiuta";
+          }
+        }
+      } catch {
+        if (feedbackEl) {
+          feedbackEl.textContent = "Errore di rete. Riprova.";
+          feedbackEl.className = "foto-feedback errore";
+        }
+        if (btnSubmit) {
+          btnSubmit.disabled = false;
+          btnSubmit.textContent = azione === "approva" ? "Approva" : "Rifiuta";
+        }
+      }
+    });
+  });
+</script>

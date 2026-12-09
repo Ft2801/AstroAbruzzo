@@ -1,0 +1,427 @@
+---
+import LayoutBase from "@/layouts/LayoutBase.astro";
+import { requireAuth, leggiTokenSessione, hashTokenSessione } from "@/lib/auth";
+
+requireAuth(Astro.locals, "super_admin");
+
+const base = import.meta.env.BASE_URL === "/" ? "" : import.meta.env.BASE_URL;
+
+const env = Astro.locals.runtime?.env;
+if (!env) return Astro.redirect(`${base}/login`);
+const db = env.DB as D1Database;
+
+interface SessioneAdmin {
+  id: string;
+  id_account: number;
+  scade_il: string;
+  creata_il: string;
+  nome: string;
+  cognome: string;
+  email: string;
+  ruolo: string;
+}
+
+let sessioni: SessioneAdmin[] = [];
+let erroreCaricamento = false;
+
+try {
+  const risultato = await db
+    .prepare(
+      `SELECT s.id, s.id_account, s.scade_il, s.creata_il,
+              a.nome, a.cognome, a.email, a.ruolo
+       FROM sessioni s
+       JOIN account a ON s.id_account = a.id
+       WHERE s.scade_il > datetime('now')
+       ORDER BY s.creata_il DESC
+       LIMIT 50`
+    )
+    .all<SessioneAdmin>();
+  sessioni = risultato.results ?? [];
+} catch (errore) {
+  console.error("Errore caricamento sessioni:", errore);
+  erroreCaricamento = true;
+}
+
+const ETICHETTE_RUOLO: Record<string, string> = {
+  super_admin: "Super admin",
+  referente_principale: "Referente",
+  moderatore_gruppo: "Moderatore",
+};
+
+function formattaData(iso: string): string {
+  try {
+    return new Date(iso).toLocaleString("it-IT", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  } catch {
+    return iso;
+  }
+}
+
+// Identifica la sessione corrente confrontando l'hash del token letto dal
+// cookie di richiesta con l'id (hash) della sessione nel DB.
+const tokenCorrente = leggiTokenSessione(Astro.request);
+const hashCorrente = tokenCorrente ? await hashTokenSessione(tokenCorrente) : null;
+const sessioneCorrenteId = hashCorrente;
+---
+
+<LayoutBase titolo="Sessioni attive">
+  <div class="contenitore" style="padding-block: var(--spazio-20);">
+
+    <div class="pagina-intestazione" data-anima>
+      <div>
+        <h1 class="titolo-pagina">Sessioni attive</h1>
+        <p class="testo-secondario" style="margin-top: var(--spazio-3);">
+          {sessioni.length === 0
+            ? "Nessuna sessione attiva al momento."
+            : `${sessioni.length} sessioni attive nel sistema.`}
+        </p>
+      </div>
+      <div class="pagina-intestazione-azioni">
+        <a href={`${base}/admin/metriche`} class="btn btn-secondario btn-piccolo">Dashboard</a>
+        <a href={`${base}/admin/account`} class="btn btn-spettro btn-piccolo">Account</a>
+        <a href={`${base}/dashboard`} class="btn btn-spettro btn-piccolo">Personale</a>
+      </div>
+    </div>
+
+    {erroreCaricamento && (
+      <div class="banner-errore" role="alert" data-anima>
+        Impossibile caricare le sessioni. Riprova tra qualche istante.
+      </div>
+    )}
+
+    {!erroreCaricamento && sessioni.length === 0 && (
+      <div class="tabella-vuota" data-anima>
+        <p>Nessuna sessione attiva.</p>
+      </div>
+    )}
+
+    {sessioni.length > 0 && (
+      <div class="tabella-contenitore" data-anima>
+        <!--
+          Mappa indici -> hash token di sessione, serializzata come JSON in
+          uno script di tipo application/json. L'hash NON viene esposto come
+          attributo HTML sulle singole righe (data-token-hash rimosso): ogni
+          riga porta solo un indice numerico, e la mappa viene letta dal
+          client solo al momento della revoca per recuperare l'hash da
+          inviare all'endpoint DELETE /api/admin/sessioni.
+        -->
+        <script is:inline type="application/json" id="sessioni-token-map" set:html={JSON.stringify(
+          sessioni.map((sessione, indice) => ({ indice, hash: sessione.id }))
+        )} />
+        <table class="tabella">
+          <thead>
+            <tr>
+              <th scope="col">Account</th>
+              <th scope="col">Email</th>
+              <th scope="col">Ruolo</th>
+              <th scope="col">Creata</th>
+              <th scope="col">Scade</th>
+              <th scope="col">
+                <span class="sr-only">Azioni</span>
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {sessioni.map((sessione, indice) => {
+              const isSessioneCorrente = sessione.id === sessioneCorrenteId;
+              return (
+                <tr id={`sessione-${indice}`} class={isSessioneCorrente ? "riga-corrente" : ""}>
+                  <td>
+                    <span class="nome-completo">
+                      {sessione.nome} {sessione.cognome}
+                    </span>
+                    {isSessioneCorrente && (
+                      <span class="badge-corrente">Sessione corrente</span>
+                    )}
+                  </td>
+                  <td>
+                    <a href={`mailto:${sessione.email}`} class="link-email">
+                      {sessione.email}
+                    </a>
+                  </td>
+                  <td>
+                    <span class={`badge-ruolo badge-ruolo-${sessione.ruolo}`}>
+                      {ETICHETTE_RUOLO[sessione.ruolo] ?? sessione.ruolo}
+                    </span>
+                  </td>
+                  <td class="cella-data">{formattaData(sessione.creata_il)}</td>
+                  <td class="cella-data">{formattaData(sessione.scade_il)}</td>
+                  <td class="cella-azione">
+                    <button
+                      type="button"
+                      class="btn btn-pericolo btn-piccolo"
+                      data-revoca
+                      data-indice={indice}
+                      data-account={`${sessione.nome} ${sessione.cognome}`}
+                      data-corrente={isSessioneCorrente ? "true" : "false"}
+                    >
+                      Revoca
+                    </button>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    )}
+  </div>
+</LayoutBase>
+
+<style>
+  .pagina-intestazione {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--spazio-6);
+    margin-bottom: var(--spazio-10);
+    flex-wrap: wrap;
+  }
+
+  .pagina-intestazione-azioni {
+    display: flex;
+    gap: var(--spazio-2);
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  .btn-piccolo {
+    padding: var(--spazio-2) var(--spazio-4);
+    font-size: var(--font-dimensione-xs);
+    white-space: nowrap;
+  }
+
+  .banner-errore {
+    padding: var(--spazio-4) var(--spazio-6);
+    background-color: rgba(224, 82, 82, 0.08);
+    border: 1px solid rgba(224, 82, 82, 0.3);
+    border-radius: var(--raggio-md);
+    color: var(--colore-errore-testo);
+    margin-bottom: var(--spazio-8);
+  }
+
+  /* .tabella-contenitore e le regole base di .tabella (width,
+     border-collapse) vivono nel design-system globale: vedi la nota
+     lì per il perché non vanno duplicate/sovrascritte qui. */
+  .tabella {
+    font-size: var(--font-dimensione-sm);
+  }
+
+  .tabella thead {
+    background-color: var(--colore-superficie);
+    border-bottom: 1px solid var(--colore-bordo);
+  }
+
+  .tabella th {
+    padding: var(--spazio-4) var(--spazio-6);
+    text-align: left;
+    font-size: var(--font-dimensione-xs);
+    font-weight: var(--font-peso-semibold);
+    color: var(--colore-testo-secondario);
+    text-transform: uppercase;
+    letter-spacing: var(--spaziatura-lettere-maiuscolo);
+    white-space: nowrap;
+  }
+
+  .tabella tbody tr {
+    border-bottom: 1px solid var(--colore-bordo-sottile);
+    transition: background-color var(--transizione-veloce);
+  }
+
+  .tabella tbody tr:last-child {
+    border-bottom: none;
+  }
+
+  .tabella tbody tr:hover {
+    background-color: var(--colore-superficie);
+  }
+
+  .tabella td {
+    padding: var(--spazio-4) var(--spazio-6);
+    color: var(--colore-testo-primario);
+    vertical-align: middle;
+  }
+
+  .riga-corrente {
+    background-color: rgba(123, 167, 188, 0.04);
+  }
+
+  .nome-completo {
+    font-weight: var(--font-peso-medio);
+    display: inline-block;
+    margin-right: var(--spazio-2);
+  }
+
+  .badge-corrente {
+    display: inline-block;
+    padding: var(--spazio-1) var(--spazio-2);
+    border-radius: var(--raggio-sm);
+    font-size: var(--font-dimensione-xs);
+    font-weight: var(--font-peso-semibold);
+    background-color: rgba(123, 167, 188, 0.15);
+    color: var(--colore-accento);
+    border: 1px solid rgba(123, 167, 188, 0.3);
+    text-transform: uppercase;
+    letter-spacing: var(--spaziatura-lettere-maiuscolo);
+  }
+
+  .link-email {
+    color: var(--colore-accento);
+    word-break: break-all;
+  }
+
+  .cella-data {
+    color: var(--colore-testo-secondario);
+    white-space: nowrap;
+  }
+
+  .cella-azione {
+    white-space: nowrap;
+  }
+
+  .badge-ruolo {
+    display: inline-block;
+    padding: var(--spazio-1) var(--spazio-3);
+    border-radius: var(--raggio-pieno);
+    font-size: var(--font-dimensione-xs);
+    font-weight: var(--font-peso-semibold);
+    text-transform: uppercase;
+    letter-spacing: var(--spaziatura-lettere-maiuscolo);
+  }
+
+  .badge-ruolo-super_admin {
+    background-color: rgba(212, 148, 58, 0.15);
+    color: var(--colore-avviso);
+    border: 1px solid rgba(212, 148, 58, 0.3);
+  }
+
+  .badge-ruolo-referente_principale {
+    background-color: rgba(123, 167, 188, 0.06);
+    color: var(--colore-accento);
+    border: 1px solid rgba(123, 167, 188, 0.2);
+  }
+
+  .badge-ruolo-moderatore_gruppo {
+    background-color: rgba(76, 175, 125, 0.1);
+    color: var(--colore-successo);
+    border: 1px solid rgba(76, 175, 125, 0.3);
+  }
+
+  .btn-piccolo {
+    padding: var(--spazio-2) var(--spazio-4);
+    font-size: var(--font-dimensione-xs);
+  }
+
+  .tabella-vuota {
+    padding: var(--spazio-16);
+    text-align: center;
+    color: var(--colore-testo-secondario);
+    background-color: var(--colore-superficie);
+    border: 1px solid var(--colore-bordo);
+    border-radius: var(--raggio-xl);
+  }
+
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0,0,0,0);
+    white-space: nowrap;
+    border: 0;
+  }
+</style>
+
+<script>
+  const base = import.meta.env.BASE_URL === "/" ? "" : import.meta.env.BASE_URL;
+
+  // Costruisce la mappa indice -> hash token di sessione a partire dal
+  // payload JSON embedded nello script #sessioni-token-map. La mappa resta
+  // in memoria solo per il tempo necessario alla revoca e non viene
+  // esposta come attributo HTML sulle singole righe.
+  function costruiscMappaTokenHash(): Map<number, string> {
+    const map = new Map<number, string>();
+    const nodo = document.getElementById("sessioni-token-map");
+    if (!nodo || !nodo.textContent) return map;
+    try {
+      const voci = JSON.parse(nodo.textContent) as Array<{ indice: number; hash: string }>;
+      for (const voce of voci) {
+        map.set(voce.indice, voce.hash);
+      }
+    } catch (errore) {
+      console.error("Errore lettura mappa token hash sessioni:", errore);
+    }
+    return map;
+  }
+
+  const tokenHashPerIndice = costruiscMappaTokenHash();
+
+  document.querySelectorAll<HTMLButtonElement>("[data-revoca]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const indiceRaw = btn.dataset["indice"] ?? "";
+      const nomeAccount = btn.dataset["account"] ?? "questo account";
+      const isCorrente = btn.dataset["corrente"] === "true";
+
+      const indice = parseInt(indiceRaw, 10);
+      if (isNaN(indice)) return;
+      const tokenHash = tokenHashPerIndice.get(indice);
+      if (!tokenHash) return;
+
+      const messaggio = isCorrente
+        ? `Stai per revocare la TUA sessione corrente. Verrai disconnesso. Continuare?`
+        : `Stai per revocare la sessione di ${nomeAccount}. L'utente verrà disconnesso. Continuare?`;
+
+      if (!window.confirm(messaggio)) return;
+
+      btn.disabled = true;
+      const testoOriginale = btn.textContent;
+      btn.textContent = "Revoca in corso...";
+
+      try {
+        const url = `${base}/api/admin/sessioni?token_hash=${encodeURIComponent(tokenHash)}`;
+        const risposta = await fetch(url, {
+          method: "DELETE",
+          headers: {
+            "Content-Type": "application/json",
+          },
+        });
+
+        if (risposta.ok) {
+          const riga = document.getElementById(`sessione-${indice}`);
+          if (riga) {
+            riga.remove();
+          }
+          // Rimuovi l'hash dalla mappa client-side dopo la revoca.
+          tokenHashPerIndice.delete(indice);
+          if (isCorrente) {
+            window.location.href = `${base}/login`;
+          }
+        } else {
+          let messaggioErrore = "Errore durante la revoca della sessione.";
+          try {
+            const dati = (await risposta.json()) as { errore?: string };
+            if (dati.errore) {
+              messaggioErrore = dati.errore;
+            }
+          } catch {
+            // Risposta non JSON, mantieni il messaggio di default
+          }
+          window.alert(messaggioErrore);
+          btn.disabled = false;
+          btn.textContent = testoOriginale;
+        }
+      } catch {
+        window.alert("Errore di rete. Riprova.");
+        btn.disabled = false;
+        btn.textContent = testoOriginale;
+      }
+    });
+  });
+</script>

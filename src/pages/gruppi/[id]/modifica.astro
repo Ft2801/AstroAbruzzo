@@ -1,0 +1,288 @@
+---
+/*
+  Pagina /gruppi/[id]/modifica
+  Form di modifica del gruppo. Accessibile a super_admin, referente_principale
+  del gruppo e moderatore_gruppo del gruppo.
+
+  In modalità statica (GitHub Pages) getStaticPaths ritorna un array vuoto:
+  nessuna pagina di dettaglio viene prerenderizzata, ma la build non fallisce.
+  In modalità server (Cloudflare) getStaticPaths è ignorata e la pagina è SSR.
+*/
+export const getStaticPaths = () => [];
+
+import LayoutBase from "@/layouts/LayoutBase.astro";
+import UploadImmagine from "@/components/UploadImmagine.svelte";
+import { requireAuth } from "@/lib/auth";
+import { trovaPerId } from "@/lib/db/gruppi";
+import { normalizzaBaseUrl } from "@/lib/base-url";
+
+const params = Astro.params as Record<string, string | undefined>;
+const idRaw = params.id;
+const id = idRaw ? parseInt(idRaw, 10) : NaN;
+
+const base = normalizzaBaseUrl();
+
+if (isNaN(id) || id <= 0) {
+  return Astro.redirect(`${base}/gruppi`);
+}
+
+const account = requireAuth(Astro.locals);
+
+if (account.ruolo !== "super_admin" && account.id_gruppo !== id) {
+  return Astro.redirect(`${base}/gruppi/${id}`);
+}
+
+const env = Astro.locals.runtime?.env;
+const db = env?.DB as D1Database;
+const gruppo = db ? await trovaPerId(db, id) : null;
+
+if (!gruppo) {
+  return Astro.redirect(`${base}/gruppi`);
+}
+
+// I moderatori_gruppo possono modificare solo un sottoinsieme di campi.
+// I super_admin e i referente_principale possono modificare tutti i campi.
+const CAMPI_MODIFICABILI_MODERATORE = new Set([
+  "descrizione",
+  "indirizzo",
+  "telefono",
+  "sito_web",
+  "social_json",
+  "logo_chiave_r2",
+]);
+const puoModificareTutti =
+  account.ruolo === "super_admin" || account.ruolo === "referente_principale";
+const campoPermesso = (nome: string): boolean =>
+  puoModificareTutti || CAMPI_MODIFICABILI_MODERATORE.has(nome);
+
+// Solo super_admin e referente_principale possono caricare un nuovo logo.
+const canEditLogo =
+  account.ruolo === "super_admin" || account.ruolo === "referente_principale";
+---
+
+<LayoutBase titolo={`Modifica ${gruppo.nome}`}>
+  <div class="contenitore contenitore-stretto" style="padding-block: var(--spazio-20);">
+    <div class="pagina-intestazione" data-anima>
+      <div>
+        <h1 class="titolo-pagina">Modifica gruppo</h1>
+        <p class="testo-secondario" style="margin-top: var(--spazio-3);">
+          {gruppo.nome}
+        </p>
+      </div>
+      <a href={`${base}/gruppi/${id}`} class="btn btn-spettro">Annulla</a>
+    </div>
+
+    <!-- Modifica gestita client-side tramite il form seguente -->
+    <!-- che si aggancia all'endpoint POST /api/gruppi/[id]/modifica -->
+    <div class="card-modifica" data-anima>
+      <form id="form-modifica" data-id={id} data-ruolo={account.ruolo}>
+        <div class="form-riga">
+          <div class="campo-form">
+            <label class="etichetta" for="nome">Nome Gruppo</label>
+            <input class="input" type="text" id="nome" name="nome" value={gruppo.nome} required disabled={!campoPermesso("nome")} />
+          </div>
+          <div class="campo-form">
+            <label class="etichetta" for="tipo">Tipo</label>
+            <select class="select" id="tipo" name="tipo" required disabled={!campoPermesso("tipo")}>
+              <option value="associazione" selected={gruppo.tipo === "associazione"}>Associazione</option>
+              <option value="osservatorio" selected={gruppo.tipo === "osservatorio"}>Osservatorio</option>
+              <option value="gruppo_informale" selected={gruppo.tipo === "gruppo_informale"}>Gruppo Informale</option>
+            </select>
+          </div>
+        </div>
+        
+        <div class="form-riga">
+          <div class="campo-form">
+            <label class="etichetta" for="anno_fondazione">Anno Fondazione</label>
+            <input class="input" type="number" id="anno_fondazione" name="anno_fondazione" value={gruppo.anno_fondazione ?? ""} min="1900" max="2100" disabled={!campoPermesso("anno_fondazione")} />
+          </div>
+          <div class="campo-form">
+            <label class="etichetta" for="email">Email</label>
+            <input class="input" type="email" id="email" name="email" value={gruppo.email} required disabled={!campoPermesso("email")} />
+          </div>
+        </div>
+
+        <div class="form-riga">
+          <div class="campo-form">
+            <label class="etichetta" for="comune">Comune</label>
+            <input class="input" type="text" id="comune" name="comune" value={gruppo.comune} required disabled={!campoPermesso("comune")} />
+          </div>
+          <div class="campo-form">
+            <label class="etichetta" for="provincia">Provincia</label>
+            <input class="input" type="text" id="provincia" name="provincia" value={gruppo.provincia} maxlength="2" required disabled={!campoPermesso("provincia")} />
+          </div>
+        </div>
+
+        <div class="campo-form">
+          <label class="etichetta" for="indirizzo">Indirizzo</label>
+          <input class="input" type="text" id="indirizzo" name="indirizzo" value={gruppo.indirizzo ?? ""} disabled={!campoPermesso("indirizzo")} />
+        </div>
+
+        <div class="form-riga">
+          <div class="campo-form">
+            <label class="etichetta" for="telefono">Telefono</label>
+            <input class="input" type="tel" id="telefono" name="telefono" value={gruppo.telefono ?? ""} disabled={!campoPermesso("telefono")} />
+          </div>
+          <div class="campo-form">
+            <label class="etichetta" for="sito_web">Sito Web</label>
+            <input class="input" type="url" id="sito_web" name="sito_web" value={gruppo.sito_web ?? ""} disabled={!campoPermesso("sito_web")} />
+          </div>
+        </div>
+
+        <div class="campo-form">
+          <label class="etichetta" for="descrizione">Descrizione</label>
+          <textarea class="textarea" id="descrizione" name="descrizione" rows="5" disabled={!campoPermesso("descrizione")}>{gruppo.descrizione ?? ""}</textarea>
+        </div>
+
+        <div class="campo-form">
+          <label class="etichetta" for="social_json">Social (JSON)</label>
+          <textarea class="textarea" id="social_json" name="social_json" rows="4" placeholder='{"facebook":"esempio.it/pagina","instagram":"esempio.it/profilo"}' disabled={!campoPermesso("social_json")}>{gruppo.social_json ?? ""}</textarea>
+          <p class="testo-secondario" style="font-size: var(--font-dimensione-sm);">Inserisci un oggetto JSON valido con i link dei social del gruppo.</p>
+        </div>
+        
+        <div class="campo-form" style="margin-top: var(--spazio-4);">
+          <label class="etichetta">Logo Gruppo</label>
+          <p class="testo-secondario" style="font-size: var(--font-dimensione-sm); margin-bottom: var(--spazio-2);">Se vuoi cambiare il logo, caricalo qui sotto. Il nuovo logo sostituisce quello attuale.</p>
+          <input type="hidden" id="logo_chiave_r2" name="logo_chiave_r2" value={gruppo.logo_chiave_r2 ?? ""} />
+          {canEditLogo && (
+            <UploadImmagine
+              client:load
+              categoria="logo_gruppo"
+              etichetta="Carica nuovo logo"
+              opzionale={true}
+            />
+          )}
+          <div id="feedback-logo" role="status" aria-live="polite" class="feedback-logo"></div>
+        </div>
+
+        <div class="form-azioni">
+          <button type="submit" class="btn btn-primario" id="btn-salva">Salva Modifiche</button>
+        </div>
+        
+        <div id="feedback-form" role="status" class="feedback-modifica" aria-live="polite"></div>
+      </form>
+    </div>
+  </div>
+</LayoutBase>
+
+<style>
+  .pagina-intestazione { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--spazio-6); margin-bottom: var(--spazio-10); flex-wrap: wrap; }
+  .card-modifica { background-color: var(--colore-superficie); border: 1px solid var(--colore-bordo); border-radius: var(--raggio-xl); padding: var(--spazio-8); }
+  #form-modifica { display: flex; flex-direction: column; gap: var(--spazio-6); }
+  .form-riga { display: grid; grid-template-columns: 1fr; gap: var(--spazio-6); }
+  @media (min-width: 48rem) { .form-riga { grid-template-columns: 1fr 1fr; } }
+  .campo-form { display: flex; flex-direction: column; gap: var(--spazio-2); }
+  .form-azioni { display: flex; justify-content: flex-end; padding-top: var(--spazio-4); border-top: 1px solid var(--colore-bordo); }
+  .feedback-modifica { font-size: var(--font-dimensione-sm); margin-top: var(--spazio-2); }
+  .feedback-modifica.ok { color: var(--colore-successo); }
+  .feedback-modifica.errore { color: var(--colore-errore-testo); }
+  .feedback-logo { font-size: var(--font-dimensione-sm); margin-top: var(--spazio-2); }
+  .feedback-logo.ok { color: var(--colore-successo); }
+  .feedback-logo.errore { color: var(--colore-errore-testo); }
+</style>
+
+<script>
+  const form = document.getElementById("form-modifica") as HTMLFormElement;
+  const btnSalva = document.getElementById("btn-salva") as HTMLButtonElement;
+  const feedback = document.getElementById("feedback-form") as HTMLDivElement;
+  const feedbackLogo = document.getElementById("feedback-logo") as HTMLDivElement | null;
+
+  // Ascolto degli eventi custom emessi dal componente UploadImmagine.
+  // I callback passati come prop da una pagina Astro non sopravvivono al
+  // confine di idratazione, quindi il componente notifica anche tramite
+  // eventi custom su window. Filtriamo per categoria per evitare eventi
+  // destinati ad altri componenti UploadImmagine eventualmente presenti.
+  function gestisciSuccessoUpload(evento: Event): void {
+    const dettagli = (evento as CustomEvent).detail as {
+      categoria: string;
+      chiave: string;
+    };
+    if (dettagli.categoria !== "logo_gruppo") return;
+    const input = document.getElementById("logo_chiave_r2") as HTMLInputElement | null;
+    if (input) input.value = dettagli.chiave;
+    if (feedbackLogo) {
+      feedbackLogo.textContent = "Nuovo logo caricato. Salva per confermare.";
+      feedbackLogo.className = "feedback-logo ok";
+    }
+  }
+
+  function gestisciErroreUpload(evento: Event): void {
+    const dettagli = (evento as CustomEvent).detail as {
+      categoria: string;
+      messaggio: string;
+    };
+    if (dettagli.categoria !== "logo_gruppo") return;
+    if (feedbackLogo) {
+      feedbackLogo.textContent = dettagli.messaggio;
+      feedbackLogo.className = "feedback-logo errore";
+    }
+  }
+
+  window.addEventListener("upload-immagine:success", gestisciSuccessoUpload);
+  window.addEventListener("upload-immagine:errore", gestisciErroreUpload);
+
+  // Cleanup degli event listener su window quando l'utente naviga via dalla
+  // pagina. Senza questo, i listener rimarrebbero attivi su window e
+  // potrebbero ricevere eventi da componenti UploadImmagine montati su
+  // altre pagine, causando aggiornamenti su elementi DOM non più presenti.
+  document.addEventListener("astro:before-swap", () => {
+    window.removeEventListener("upload-immagine:success", gestisciSuccessoUpload);
+    window.removeEventListener("upload-immagine:errore", gestisciErroreUpload);
+  }, { once: true });
+
+  if (form) {
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      
+      btnSalva.disabled = true;
+      btnSalva.textContent = "Salvataggio...";
+      feedback.textContent = "";
+      feedback.className = "feedback-modifica";
+
+      const formData = new FormData(form);
+      // I campi disabilitati non vengono inviati da FormData; includiamo comunque
+      // un filtro esplicito per evitare di inviare campi non permessi al server.
+      const CAMPI_PERMESSI = ["nome", "tipo", "anno_fondazione", "email", "comune", "provincia", "indirizzo", "telefono", "sito_web", "descrizione", "social_json", "logo_chiave_r2"];
+      const CAMPI_MODIFICABILI_MODERATORE = ["descrizione", "indirizzo", "telefono", "sito_web", "social_json", "logo_chiave_r2"];
+      const ruolo = form.dataset.ruolo || "";
+      const puoModificareTutti = ruolo === "super_admin" || ruolo === "referente_principale";
+      const payload: Record<string, unknown> = {};
+      for (const [chiave, valore] of formData.entries()) {
+        if (!CAMPI_PERMESSI.includes(chiave)) continue;
+        if (!puoModificareTutti && !CAMPI_MODIFICABILI_MODERATORE.includes(chiave)) continue;
+        payload[chiave] = valore;
+      }
+      const id = form.dataset.id;
+
+      try {
+        const base = import.meta.env.BASE_URL === "/" ? "" : import.meta.env.BASE_URL;
+        const response = await fetch(`${base}/api/gruppi/${id}/modifica`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+
+        const data = await response.json() as { errore?: string };
+
+        if (response.ok) {
+          feedback.textContent = "Modifiche salvate con successo.";
+          feedback.classList.add("ok");
+          setTimeout(() => {
+            const base = import.meta.env.BASE_URL === "/" ? "" : import.meta.env.BASE_URL;
+            window.location.href = `${base}/gruppi/${id}`;
+          }, 1500);
+        } else {
+          feedback.textContent = data.errore ?? "Errore durante il salvataggio.";
+          feedback.classList.add("errore");
+          btnSalva.disabled = false;
+          btnSalva.textContent = "Salva Modifiche";
+        }
+      } catch {
+        feedback.textContent = "Errore di rete. Riprova.";
+        feedback.classList.add("errore");
+        btnSalva.disabled = false;
+        btnSalva.textContent = "Salva Modifiche";
+      }
+    });
+  }
+</script>

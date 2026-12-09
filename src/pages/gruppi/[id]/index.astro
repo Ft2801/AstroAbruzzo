@@ -1,0 +1,364 @@
+---
+/*
+  NOTA: gli import statici sono posizionati qui, in cima al frontmatter,
+  perché il compilatore di Astro (@astrojs/compiler 2.13.1) genera codice
+  corrotto quando un import statico compare, nel frontmatter, dopo una
+  chiamata a "await import(...)" dinamica contenuta in una funzione.
+  Non spostare questi import dopo la definizione di getStaticPaths.
+*/
+import LayoutBase from "@/layouts/LayoutBase.astro";
+import { trovaPerId } from "@/lib/db/gruppi";
+import { generaEstratto } from "@/lib/articoli/rendering";
+import { normalizzaBaseUrl } from "@/lib/base-url";
+import type { SocialGruppo } from "@/types";
+
+interface FotografiaGruppo {
+  id: number;
+  chiave_r2: string;
+  titolo: string;
+  nome_autore: string;
+  cognome_autore: string;
+  pubblicata_il: string | null;
+}
+
+interface ArticoloGruppo {
+  id: number;
+  titolo: string;
+  corpo: string;
+  pubblicato_il: string | null;
+  nome_autore: string;
+  cognome_autore: string;
+}
+
+interface GruppoDb {
+  id: number;
+  nome: string;
+  tipo: string;
+  stato: string;
+  logo_chiave_r2?: string | null;
+  social_json?: string | null;
+  descrizione?: string | null;
+  comune?: string;
+  provincia?: string;
+  indirizzo?: string | null;
+  email?: string;
+  telefono?: string | null;
+  sito_web?: string | null;
+  anno_fondazione?: number | null;
+  data_iscrizione?: string;
+}
+
+
+
+export async function getStaticPaths() {
+  if (process.env.GITHUB_PAGES !== "true") {
+    return [];
+  }
+  try {
+    const { ottieniDbStatico } = await import("@/lib/db-static");
+    const db = ottieniDbStatico();
+    
+    const queryGruppi = db.prepare(`
+      SELECT * FROM gruppi WHERE stato = 'approvato'
+    `);
+    const gruppi = queryGruppi.all() as unknown as GruppoDb[];
+    
+    return gruppi.map((gruppo) => {
+      const queryFoto = db.prepare(`
+        SELECT f.*, a.nome as nome_autore, a.cognome as cognome_autore 
+        FROM fotografie f 
+        JOIN account a ON f.id_autore = a.id 
+        WHERE f.stato_moderazione = 'approvato' AND f.id_gruppo = ? 
+        ORDER BY f.pubblicata_il DESC LIMIT 12
+      `);
+      const fotografie = queryFoto.all(gruppo.id) as unknown as FotografiaGruppo[];
+      
+      const queryArticoli = db.prepare(`
+        SELECT ar.*, a.nome as nome_autore, a.cognome as cognome_autore 
+        FROM articoli ar 
+        JOIN account a ON ar.id_autore = a.id 
+        WHERE ar.stato_moderazione = 'approvato' AND ar.id_gruppo = ? 
+        ORDER BY ar.pubblicato_il DESC LIMIT 10
+      `);
+      const articoli = queryArticoli.all(gruppo.id) as unknown as ArticoloGruppo[];
+      
+      return {
+        params: { id: String(gruppo.id) },
+        props: {
+          gruppo,
+          fotografie,
+          articoli,
+        },
+      };
+    });
+  } catch (err) {
+    console.error("Errore in getStaticPaths per gruppi:", err);
+    return [];
+  }
+}
+
+const base = normalizzaBaseUrl();
+
+const params = Astro.params as Record<string, string | undefined>;
+const idRaw = params.id;
+const id = idRaw ? parseInt(idRaw, 10) : NaN;
+
+if (isNaN(id) || id <= 0) {
+  return Astro.redirect(`${base}/gruppi`);
+}
+
+let gruppo: any;
+let fotografie: FotografiaGruppo[] = [];
+let articoli: ArticoloGruppo[] = [];
+
+if (import.meta.env.GITHUB_PAGES === "true") {
+  gruppo = Astro.props.gruppo;
+  fotografie = Astro.props.fotografie as unknown as FotografiaGruppo[];
+  articoli = Astro.props.articoli as unknown as ArticoloGruppo[];
+} else {
+  const env = Astro.locals.runtime?.env;
+  if (!env) return Astro.redirect(`${base}/gruppi`);
+
+  const db = env.DB as D1Database;
+  gruppo = await trovaPerId(db, id);
+
+  if (!gruppo || gruppo.stato !== "approvato") {
+    return Astro.redirect(`${base}/gruppi`);
+  }
+
+  const stmtFoto = db.prepare(`SELECT f.*, a.nome as nome_autore, a.cognome as cognome_autore FROM fotografie f JOIN account a ON f.id_autore = a.id WHERE f.stato_moderazione = 'approvato' AND f.id_gruppo = ? ORDER BY f.pubblicata_il DESC LIMIT 12`).bind(id);
+  const stmtArticoli = db.prepare(`SELECT ar.*, a.nome as nome_autore, a.cognome as cognome_autore FROM articoli ar JOIN account a ON ar.id_autore = a.id WHERE ar.stato_moderazione = 'approvato' AND ar.id_gruppo = ? ORDER BY ar.pubblicato_il DESC LIMIT 10`).bind(id);
+
+  const batchResult = await db.batch([stmtFoto, stmtArticoli]);
+  const resFoto = batchResult[0] as D1Result<FotografiaGruppo>;
+  const resArticoli = batchResult[1] as D1Result<ArticoloGruppo>;
+  fotografie = resFoto.results;
+  articoli = resArticoli.results;
+}
+
+function formattaTipo(t: string): string {
+  if (t === "associazione") return "Associazione";
+  if (t === "osservatorio") return "Osservatorio";
+  return "Gruppo Informale";
+}
+
+// Parsing sicuro del JSON dei social (valida forma e campi attesi).
+function parseSocial(json: string | null): SocialGruppo | null {
+  if (!json || json.trim() === "") return null;
+  try {
+    const parsed = JSON.parse(json);
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return null;
+    const obj = parsed as Record<string, unknown>;
+    const out: SocialGruppo = {};
+    if (typeof obj["facebook"] === "string" && obj["facebook"]) out.facebook = obj["facebook"];
+    if (typeof obj["instagram"] === "string" && obj["instagram"]) out.instagram = obj["instagram"];
+    if (typeof obj["twitter"] === "string" && obj["twitter"]) out.twitter = obj["twitter"];
+    if (typeof obj["youtube"] === "string" && obj["youtube"]) out.youtube = obj["youtube"];
+    return Object.keys(out).length > 0 ? out : null;
+  } catch {
+    return null;
+  }
+}
+
+const social = parseSocial(gruppo.social_json);
+const vociSocial: Array<{ chiave: string; url: string; etichetta: string }> = [];
+if (social?.facebook) vociSocial.push({ chiave: "facebook", url: social.facebook, etichetta: "Facebook" });
+if (social?.instagram) vociSocial.push({ chiave: "instagram", url: social.instagram, etichetta: "Instagram" });
+if (social?.twitter) vociSocial.push({ chiave: "twitter", url: social.twitter, etichetta: "Twitter / X" });
+if (social?.youtube) vociSocial.push({ chiave: "youtube", url: social.youtube, etichetta: "YouTube" });
+const account = Astro.locals.account;
+const canEdit = account && (
+  account.ruolo === "super_admin" ||
+  (account.ruolo === "referente_principale" && account.id_gruppo === id) ||
+  (account.ruolo === "moderatore_gruppo" && account.id_gruppo === id)
+);
+
+---
+
+<LayoutBase titolo={gruppo.nome} descrizione={gruppo.descrizione ?? "Scheda del gruppo di astronomia."}>
+  <div class="contenitore" style="padding-block: var(--spazio-20);">
+
+    <nav class="breadcrumb" aria-label="Posizione nel sito" data-anima>
+      <a href={`${base}/gruppi`} class="breadcrumb-link">Gruppi</a>
+      <span class="breadcrumb-separatore" aria-hidden="true">/</span>
+      <span class="breadcrumb-corrente" aria-current="page">{gruppo.nome}</span>
+    </nav>
+
+    <div class="gruppo-dettaglio" data-anima>
+      <header class="gruppo-header">
+        <div class="gruppo-header-logo">
+          {gruppo.logo_chiave_r2 ? (
+            <img src={gruppo.logo_chiave_r2.startsWith('/') ? `${base}${gruppo.logo_chiave_r2}` : `${base}/media/${gruppo.logo_chiave_r2}`} alt={`Logo ${gruppo.nome}`} loading="lazy" />
+          ) : (
+            <div class="gruppo-logo-placeholder">
+              <span aria-hidden="true">{gruppo.nome.substring(0, 2).toUpperCase()}</span>
+            </div>
+          )}
+        </div>
+        
+        <div class="gruppo-header-info">
+          <div class="gruppo-header-meta">
+            <span class="gruppo-badge">{formattaTipo(gruppo.tipo)}</span>
+            {canEdit && (
+              <a href={`${base}/gruppi/${gruppo.id}/modifica`} class="btn btn-spettro btn-piccolo">Modifica</a>
+            )}
+          </div>
+          
+          <h1 class="titolo-pagina gruppo-titolo">{gruppo.nome}</h1>
+          <p class="gruppo-luogo-header">{gruppo.comune} ({gruppo.provincia})</p>
+          
+          <div class="gruppo-dati-contatto">
+            {gruppo.anno_fondazione && <div class="dato-contatto"><strong>Fondazione:</strong> {gruppo.anno_fondazione}</div>}
+            {gruppo.indirizzo && <div class="dato-contatto"><strong>Sede:</strong> {gruppo.indirizzo}</div>}
+            <div class="dato-contatto"><strong>Email:</strong> <a href={`mailto:${gruppo.email}`}>{gruppo.email}</a></div>
+            {gruppo.telefono && <div class="dato-contatto"><strong>Telefono:</strong> {gruppo.telefono}</div>}
+            {gruppo.sito_web && /^https?:\/\//i.test(gruppo.sito_web) && <div class="dato-contatto"><strong>Sito:</strong> <a href={gruppo.sito_web} target="_blank" rel="noopener noreferrer nofollow">{gruppo.sito_web}</a></div>}
+          </div>
+
+          {vociSocial.length > 0 && (
+            <div class="gruppo-social">
+              <h2 class="sezione-piccola-titolo">Profili social</h2>
+              <ul class="gruppo-social-lista" aria-label="Profili social del gruppo">
+                {vociSocial.map((voce) => (
+                  <li class="gruppo-social-voce">
+                    <a href={voce.url} target="_blank" rel="noopener noreferrer nofollow" aria-label={`Profilo ${voce.etichetta} del gruppo ${gruppo.nome} (si apre in una nuova scheda)`}>
+                      {voce.etichetta}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          
+          {gruppo.descrizione && (
+            <div class="gruppo-descrizione">
+              <h2 class="sezione-piccola-titolo">Informazioni</h2>
+              <p>{gruppo.descrizione}</p>
+            </div>
+          )}
+        </div>
+      </header>
+    </div>
+
+    <!-- Sezione Fotografie -->
+    <section class="sezione-gruppo" data-anima>
+      <div class="sezione-intestazione">
+        <h2 class="sezione-titolo">Fotografie del gruppo</h2>
+        {fotografie.length > 0 && (
+          <a href={`${base}/galleria?gruppo=${gruppo.id}`} class="btn btn-spettro btn-piccolo">Vedi tutte in galleria</a>
+        )}
+      </div>
+      
+      {fotografie.length === 0 ? (
+        <p class="nessun-contenuto">Nessuna fotografia pubblicata al momento.</p>
+      ) : (
+        <div class="fotografie-griglia">
+          {fotografie.map((foto) => (
+            <a href={`${base}/galleria/${foto.id}`} class="fotografia-item">
+              <img src={foto.chiave_r2.startsWith('/') ? `${base}${foto.chiave_r2}` : `${base}/media/${foto.chiave_r2}`} alt={foto.titolo} loading="lazy" />
+              <div class="fotografia-overlay">
+                <span class="fotografia-titolo">{foto.titolo}</span>
+                <span class="fotografia-autore">{foto.nome_autore} {foto.cognome_autore}</span>
+              </div>
+            </a>
+          ))}
+        </div>
+      )}
+    </section>
+
+    <!-- Sezione Articoli -->
+    <section class="sezione-gruppo" data-anima>
+      <div class="sezione-intestazione">
+        <h2 class="sezione-titolo">Articoli del gruppo</h2>
+        {articoli.length > 0 && (
+          <a href={`${base}/articoli?gruppo=${gruppo.id}`} class="btn btn-spettro btn-piccolo">Vedi tutti gli articoli</a>
+        )}
+      </div>
+      
+      {articoli.length === 0 ? (
+        <p class="nessun-contenuto">Nessun articolo pubblicato al momento.</p>
+      ) : (
+        <div class="articoli-lista">
+          {articoli.map((articolo) => (
+            <article class="articolo-card-semplice">
+              <h3 class="articolo-titolo-semplice">
+                <a href={`${base}/articoli/${articolo.id}`}>{articolo.titolo}</a>
+              </h3>
+              <p class="articolo-estratto-semplice">{generaEstratto(articolo.corpo, 150)}</p>
+              <div class="articolo-meta-semplice">
+                <span>{articolo.nome_autore} {articolo.cognome_autore}</span>
+                {articolo.pubblicato_il && (
+                  <time datetime={articolo.pubblicato_il}>
+                    {new Date(articolo.pubblicato_il).toLocaleDateString("it-IT")}
+                  </time>
+                )}
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+    </section>
+  </div>
+</LayoutBase>
+
+<style>
+  .breadcrumb { display: flex; align-items: center; gap: var(--spazio-2); margin-bottom: var(--spazio-8); font-size: var(--font-dimensione-sm); }
+  .breadcrumb-link { color: var(--colore-accento); }
+  .breadcrumb-separatore { color: var(--colore-testo-disabilitato); }
+  .breadcrumb-corrente { color: var(--colore-testo-secondario); }
+
+  .gruppo-dettaglio { background-color: var(--colore-superficie); border: 1px solid var(--colore-bordo); border-radius: var(--raggio-lg); overflow: hidden; margin-bottom: var(--spazio-16); }
+  .gruppo-header { display: flex; flex-direction: column; }
+  @media (min-width: 48rem) { .gruppo-header { flex-direction: row; } }
+
+  .gruppo-header-logo { width: 100%; height: 16rem; background-color: var(--colore-sfondo); display: flex; align-items: center; justify-content: center; border-bottom: 1px solid var(--colore-bordo); }
+  @media (min-width: 48rem) { .gruppo-header-logo { width: 20rem; height: auto; border-bottom: none; border-right: 1px solid var(--colore-bordo); flex-shrink: 0; } }
+  .gruppo-header-logo img { width: 100%; height: 100%; object-fit: cover; }
+  .gruppo-logo-placeholder { font-size: var(--font-dimensione-5xl); font-weight: var(--font-peso-bold); color: var(--colore-bordo); }
+
+  .gruppo-header-info { padding: var(--spazio-8); flex: 1; }
+  .gruppo-header-meta { display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--spazio-4); flex-wrap: wrap; gap: var(--spazio-4); }
+  .gruppo-badge { font-size: var(--font-dimensione-sm); font-weight: var(--font-peso-semibold); color: var(--colore-accento); text-transform: uppercase; letter-spacing: var(--spaziatura-lettere-maiuscolo); padding: var(--spazio-1) var(--spazio-3); border: 1px solid rgba(123, 167, 188, 0.2); background-color: var(--colore-schiacciato); border-radius: var(--raggio-pieno); }
+  
+  .gruppo-titolo { margin-bottom: var(--spazio-2); line-height: var(--altezza-riga-stretta); }
+  .gruppo-luogo-header { font-size: var(--font-dimensione-lg); color: var(--colore-testo-secondario); margin-bottom: var(--spazio-6); }
+  
+  .gruppo-dati-contatto { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: var(--spazio-3); padding: var(--spazio-4) 0; border-top: 1px solid var(--colore-bordo-sottile); border-bottom: 1px solid var(--colore-bordo-sottile); margin-bottom: var(--spazio-6); }
+  .dato-contatto { font-size: var(--font-dimensione-sm); color: var(--colore-testo-primario); }
+  .dato-contatto a { color: var(--colore-accento); text-decoration: none; }
+  .dato-contatto a:hover { text-decoration: underline; }
+  
+  .sezione-piccola-titolo { font-size: var(--font-dimensione-sm); font-weight: var(--font-peso-semibold); text-transform: uppercase; color: var(--colore-testo-secondario); margin-bottom: var(--spazio-3); }
+  .gruppo-descrizione p { font-size: var(--font-dimensione-base); color: var(--colore-testo-primario); line-height: var(--altezza-riga-larga); }
+
+  .gruppo-social { margin-top: var(--spazio-4); }
+  .gruppo-social-lista { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: var(--spazio-3); }
+  .gruppo-social-voce a { display: inline-flex; align-items: center; padding: var(--spazio-2) var(--spazio-4); border: 1px solid var(--colore-bordo); border-radius: var(--raggio-pieno); font-size: var(--font-dimensione-sm); color: var(--colore-testo-secondario); text-decoration: none; transition: color var(--transizione-veloce), border-color var(--transizione-veloce), background-color var(--transizione-veloce); }
+  .gruppo-social-voce a:hover { color: var(--colore-testo-primario); border-color: var(--colore-accento-scuro); background-color: var(--colore-schiacciato); }
+
+  .sezione-gruppo { margin-bottom: var(--spazio-16); }
+  .sezione-intestazione { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: var(--spazio-6); border-bottom: 1px solid var(--colore-bordo); padding-bottom: var(--spazio-3); flex-wrap: wrap; gap: var(--spazio-4); }
+  .sezione-titolo { font-size: var(--font-dimensione-2xl); font-weight: var(--font-peso-semibold); color: var(--colore-testo-primario); }
+  
+  .nessun-contenuto { font-size: var(--font-dimensione-base); color: var(--colore-testo-secondario); font-style: italic; }
+
+  /* Griglia foto */
+  .fotografie-griglia { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); gap: var(--spazio-4); }
+  .fotografia-item { position: relative; aspect-ratio: 1; border-radius: var(--raggio-lg); overflow: hidden; background-color: var(--colore-sfondo); border: 1px solid var(--colore-bordo); display: block; }
+  .fotografia-item img { width: 100%; height: 100%; object-fit: cover; transition: transform var(--transizione-lenta); }
+  .fotografia-item:hover img { transform: scale(1.05); }
+  .fotografia-overlay { position: absolute; inset: 0; background: linear-gradient(to top, rgba(0,0,0,0.8) 0%, transparent 60%); display: flex; flex-direction: column; justify-content: flex-end; padding: var(--spazio-4); opacity: 0; transition: opacity var(--transizione-normale); }
+  .fotografia-item:hover .fotografia-overlay { opacity: 1; }
+  .fotografia-titolo { color: white; font-weight: var(--font-peso-semibold); font-size: var(--font-dimensione-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fotografia-autore { color: rgba(255, 255, 255, 0.7); font-size: var(--font-dimensione-xs); }
+
+  /* Lista articoli */
+  .articoli-lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); gap: var(--spazio-6); }
+  .articolo-card-semplice { background-color: var(--colore-superficie); border: 1px solid var(--colore-bordo); border-radius: var(--raggio-lg); padding: var(--spazio-6); display: flex; flex-direction: column; gap: var(--spazio-3); transition: border-color var(--transizione-normale); }
+  .articolo-card-semplice:hover { border-color: var(--colore-accento); }
+  .articolo-titolo-semplice { font-size: var(--font-dimensione-lg); font-weight: var(--font-peso-semibold); line-height: var(--altezza-riga-stretta); }
+  .articolo-titolo-semplice a { color: var(--colore-testo-primario); text-decoration: none; }
+  .articolo-titolo-semplice a:hover { color: var(--colore-accento); }
+  .articolo-estratto-semplice { font-size: var(--font-dimensione-sm); color: var(--colore-testo-secondario); line-height: var(--altezza-riga-larga); flex: 1; }
+  .articolo-meta-semplice { display: flex; justify-content: space-between; align-items: center; font-size: var(--font-dimensione-xs); color: var(--colore-testo-disabilitato); padding-top: var(--spazio-3); border-top: 1px solid var(--colore-bordo-sottile); }
+</style>

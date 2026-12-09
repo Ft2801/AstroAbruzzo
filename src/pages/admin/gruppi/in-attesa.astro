@@ -1,0 +1,429 @@
+---
+/*
+  Pagina /admin/gruppi/in-attesa
+  Accessibile solo a super_admin.
+  Mostra l'elenco dei gruppi con stato 'in_attesa'.
+*/
+
+import LayoutBase from "@/layouts/LayoutBase.astro";
+import { requireAuth } from "@/lib/auth";
+import { trovaGruppiPerStato } from "@/lib/db";
+
+requireAuth(Astro.locals, "super_admin");
+
+const base = import.meta.env.BASE_URL === "/" ? "" : import.meta.env.BASE_URL;
+
+const env = Astro.locals.runtime?.env;
+if (!env) return Astro.redirect(`${base}/login`);
+const db = env.DB as D1Database;
+
+const gruppi = await trovaGruppiPerStato(db, "in_attesa");
+---
+
+<LayoutBase titolo="Gruppi in attesa di approvazione">
+  <div class="contenitore" style="padding-block: var(--spazio-20);">
+
+    <div class="pagina-intestazione" data-anima>
+      <div class="pagina-intestazione-testo">
+        <h1 class="titolo-pagina">Gruppi in attesa</h1>
+        <p class="testo-secondario" style="margin-top: var(--spazio-3);">
+          {gruppi.length === 0
+            ? "Nessun gruppo in attesa di approvazione."
+            : `${gruppi.length} gruppo${gruppi.length !== 1 ? "i" : ""} da esaminare.`}
+        </p>
+      </div>
+      <a href={`${base}/dashboard`} class="btn btn-spettro">Torna alla dashboard</a>
+    </div>
+
+    {gruppi.length > 0 && (
+      <div class="gruppi-lista" data-anima>
+        {gruppi.map((gruppo) => (
+          <article class="gruppo-card" id={`gruppo-${gruppo.id}`}>
+            <div class="gruppo-card-intestazione">
+              <div class="gruppo-card-info">
+                <h2 class="gruppo-card-nome">{gruppo.nome}</h2>
+                <div class="gruppo-card-meta">
+                  <span class="badge">{gruppo.tipo.replace(/_/g, " ")}</span>
+                  <span class="gruppo-card-luogo">
+                    {gruppo.comune}, {gruppo.provincia}
+                  </span>
+                  <span class="gruppo-card-data">
+                    Iscritto il {new Date(gruppo.data_iscrizione).toLocaleDateString("it-IT")}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div class="gruppo-card-dati">
+              <dl class="gruppo-dati-lista">
+                <div class="gruppo-dato">
+                  <dt>Email</dt>
+                  <dd>
+                    <a href={`mailto:${gruppo.email}`}>{gruppo.email}</a>
+                  </dd>
+                </div>
+                {gruppo.telefono && (
+                  <div class="gruppo-dato">
+                    <dt>Telefono</dt>
+                    <dd>{gruppo.telefono}</dd>
+                  </div>
+                )}
+                {gruppo.sito_web && /^https?:\/\//i.test(gruppo.sito_web) && (
+                  <div class="gruppo-dato">
+                    <dt>Sito web</dt>
+                    <dd>
+                      <a href={gruppo.sito_web} target="_blank" rel="noopener noreferrer nofollow">
+                        {gruppo.sito_web}
+                      </a>
+                    </dd>
+                  </div>
+                )}
+                {gruppo.anno_fondazione && (
+                  <div class="gruppo-dato">
+                    <dt>Anno fondazione</dt>
+                    <dd>{gruppo.anno_fondazione}</dd>
+                  </div>
+                )}
+              </dl>
+
+              {gruppo.descrizione && (
+                <div class="gruppo-card-descrizione">
+                  <p class="gruppo-descrizione-testo">{gruppo.descrizione}</p>
+                </div>
+              )}
+
+              {gruppo.logo_chiave_r2 && (
+                <div class="gruppo-card-logo">
+                  <img
+                    src={gruppo.logo_chiave_r2.startsWith('/') ? `${base}${gruppo.logo_chiave_r2}` : `${base}/media/${gruppo.logo_chiave_r2}`}
+                    alt={`Logo di ${gruppo.nome}`}
+                    class="gruppo-logo-img"
+                    loading="lazy"
+                  />
+                </div>
+              )}
+            </div>
+
+            <div class="gruppo-card-azioni">
+              <!-- Form approvazione -->
+              <form
+                class="form-azione-inline"
+                data-azione="approva"
+                data-id={gruppo.id}
+                data-nome={gruppo.nome}
+              >
+                <div class="campo-form">
+                  <label
+                    class="etichetta"
+                    for={`nota-approva-${gruppo.id}`}
+                  >
+                    Nota (opzionale)
+                  </label>
+                  <input
+                    id={`nota-approva-${gruppo.id}`}
+                    type="text"
+                    class="input"
+                    placeholder="Nota interna sull'approvazione..."
+                    name="nota"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  class="btn btn-primario"
+                  data-azione-btn="approva"
+                >
+                  Approva
+                </button>
+              </form>
+
+              <!-- Form rifiuto -->
+              <form
+                class="form-azione-inline form-azione-rifiuto"
+                data-azione="rifiuta"
+                data-id={gruppo.id}
+                data-nome={gruppo.nome}
+              >
+                <div class="campo-form">
+                  <label
+                    class="etichetta"
+                    for={`nota-rifiuta-${gruppo.id}`}
+                  >
+                    Motivazione rifiuto (opzionale)
+                  </label>
+                  <input
+                    id={`nota-rifiuta-${gruppo.id}`}
+                    type="text"
+                    class="input"
+                    placeholder="Motivo del rifiuto comunicato al gruppo..."
+                    name="nota"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  class="btn btn-pericolo"
+                  data-azione-btn="rifiuta"
+                >
+                  Rifiuta
+                </button>
+              </form>
+
+              <div
+                class="gruppo-feedback"
+                id={`feedback-${gruppo.id}`}
+                role="status"
+                aria-live="polite"
+              ></div>
+            </div>
+          </article>
+        ))}
+      </div>
+    )}
+  </div>
+</LayoutBase>
+
+<style>
+  .pagina-intestazione {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--spazio-6);
+    margin-bottom: var(--spazio-10);
+    flex-wrap: wrap;
+  }
+
+  .gruppi-lista {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spazio-6);
+  }
+
+  .gruppo-card {
+    background-color: var(--colore-superficie);
+    border: 1px solid var(--colore-bordo);
+    border-radius: var(--raggio-xl);
+    padding: var(--spazio-8);
+    display: flex;
+    flex-direction: column;
+    gap: var(--spazio-6);
+  }
+
+  .gruppo-card-intestazione {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--spazio-4);
+  }
+
+  .gruppo-card-nome {
+    font-size: var(--font-dimensione-xl);
+    font-weight: var(--font-peso-semibold);
+    color: var(--colore-testo-primario);
+    margin-bottom: var(--spazio-3);
+  }
+
+  .gruppo-card-meta {
+    display: flex;
+    align-items: center;
+    gap: var(--spazio-4);
+    flex-wrap: wrap;
+  }
+
+  .badge {
+    display: inline-block;
+    padding: var(--spazio-1) var(--spazio-3);
+    background-color: var(--colore-schiacciato);
+    color: var(--colore-accento);
+    border: 1px solid rgba(123, 167, 188, 0.2);
+    border-radius: var(--raggio-pieno);
+    font-size: var(--font-dimensione-xs);
+    font-weight: var(--font-peso-semibold);
+    text-transform: uppercase;
+    letter-spacing: var(--spaziatura-lettere-maiuscolo);
+  }
+
+  .gruppo-card-luogo,
+  .gruppo-card-data {
+    font-size: var(--font-dimensione-sm);
+    color: var(--colore-testo-secondario);
+  }
+
+  .gruppo-dati-lista {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+    gap: var(--spazio-4);
+    padding: var(--spazio-4);
+    background-color: var(--colore-superficie-elevata);
+    border-radius: var(--raggio-md);
+  }
+
+  .gruppo-dato {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spazio-1);
+  }
+
+  .gruppo-dato dt {
+    font-size: var(--font-dimensione-xs);
+    color: var(--colore-testo-disabilitato);
+    text-transform: uppercase;
+    letter-spacing: var(--spaziatura-lettere-maiuscolo);
+  }
+
+  .gruppo-dato dd {
+    font-size: var(--font-dimensione-sm);
+    color: var(--colore-testo-primario);
+  }
+
+  .gruppo-dato dd a {
+    color: var(--colore-accento);
+    word-break: break-all;
+  }
+
+  .gruppo-card-descrizione {
+    padding: var(--spazio-4);
+    background-color: var(--colore-superficie-elevata);
+    border-radius: var(--raggio-md);
+  }
+
+  .gruppo-descrizione-testo {
+    font-size: var(--font-dimensione-sm);
+    color: var(--colore-testo-secondario);
+    line-height: var(--altezza-riga-larga);
+    white-space: pre-wrap;
+  }
+
+  .gruppo-card-logo {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+  }
+
+  .gruppo-logo-img {
+    max-width: 8rem;
+    max-height: 8rem;
+    object-fit: contain;
+    border-radius: var(--raggio-md);
+    border: 1px solid var(--colore-bordo);
+  }
+
+  .gruppo-card-azioni {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--spazio-6);
+    padding-top: var(--spazio-6);
+    border-top: 1px solid var(--colore-bordo);
+  }
+
+  .form-azione-inline {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spazio-3);
+  }
+
+  .gruppo-feedback {
+    grid-column: 1 / -1;
+    font-size: var(--font-dimensione-sm);
+  }
+
+  .gruppo-feedback:not(:empty) {
+    padding: var(--spazio-3) var(--spazio-4);
+    border-radius: var(--raggio-md);
+    border: 1px solid;
+  }
+
+  .gruppo-feedback.ok {
+    background-color: rgba(76, 175, 125, 0.08);
+    border-color: rgba(76, 175, 125, 0.3);
+    color: var(--colore-successo);
+  }
+
+  .gruppo-feedback.errore {
+    background-color: rgba(224, 82, 82, 0.08);
+    border-color: rgba(224, 82, 82, 0.3);
+    color: var(--colore-errore-testo);
+  }
+
+  @media (max-width: 48rem) {
+    .gruppo-card-azioni {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>
+
+<script>
+  /*
+    Gestione delle azioni di approvazione e rifiuto tramite fetch.
+    Dopo un'azione riuscita, la card del gruppo viene rimossa dal DOM.
+  */
+
+  document.querySelectorAll<HTMLFormElement>(".form-azione-inline").forEach((form) => {
+    form.addEventListener("submit", async (evento) => {
+      evento.preventDefault();
+
+      const azione = form.dataset["azione"] as "approva" | "rifiuta";
+      const id = form.dataset["id"];
+      const nome = form.dataset["nome"] ?? "questo gruppo";
+
+      if (!id || !azione) return;
+
+      const btnSubmit = form.querySelector<HTMLButtonElement>("[data-azione-btn]");
+      const feedbackEl = document.getElementById(`feedback-${id}`);
+
+      // Conferma per il rifiuto
+      if (azione === "rifiuta") {
+        const confermato = window.confirm(
+          `Stai per rifiutare il gruppo "${nome}". Continuare?`
+        );
+        if (!confermato) return;
+      }
+
+      if (btnSubmit) {
+        btnSubmit.disabled = true;
+        btnSubmit.textContent = "In corso...";
+      }
+
+      const datiForm = new FormData(form);
+      const nota = (datiForm.get("nota") as string | null)?.trim() || null;
+
+      try {
+        const base = import.meta.env.BASE_URL === "/" ? "" : import.meta.env.BASE_URL;
+        const risposta = await fetch(`${base}/api/admin/gruppi/${id}/${azione}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ nota }),
+        });
+
+        const dati = await risposta.json() as { errore?: string };
+
+        if (risposta.ok) {
+          // Rimuovi la card dal DOM con una transizione CSS
+          const card = document.getElementById(`gruppo-${id}`);
+          if (card) {
+            card.style.transition = "opacity 0.3s ease, transform 0.3s ease";
+            card.style.opacity = "0";
+            card.style.transform = "translateY(-8px)";
+            setTimeout(() => card.remove(), 300);
+          }
+        } else {
+          if (feedbackEl) {
+            feedbackEl.textContent = dati.errore ?? "Errore durante l'operazione.";
+            feedbackEl.className = "gruppo-feedback errore";
+          }
+          if (btnSubmit) {
+            btnSubmit.disabled = false;
+            btnSubmit.textContent = azione === "approva" ? "Approva" : "Rifiuta";
+          }
+        }
+      } catch {
+        if (feedbackEl) {
+          feedbackEl.textContent = "Errore di rete. Riprova.";
+          feedbackEl.className = "gruppo-feedback errore";
+        }
+        if (btnSubmit) {
+          btnSubmit.disabled = false;
+          btnSubmit.textContent = azione === "approva" ? "Approva" : "Rifiuta";
+        }
+      }
+    });
+  });
+</script>

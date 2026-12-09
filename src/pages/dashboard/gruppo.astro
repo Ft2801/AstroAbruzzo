@@ -1,0 +1,136 @@
+---
+import LayoutBase from "@/layouts/LayoutBase.astro";
+import { requireAuth } from "@/lib/auth";
+import { trovaPerId } from "@/lib/db/gruppi";
+
+const account = requireAuth(Astro.locals);
+
+const base = import.meta.env.BASE_URL === "/" ? "" : import.meta.env.BASE_URL;
+
+if (!account.id_gruppo) {
+  // I super_admin non hanno un gruppo associato (id_gruppo = null per design).
+  // Reindirizzare a /dashboard causerebbe un loop infinito con /dashboard/gruppo.
+  // I super_admin vengono instradati verso la console di amministrazione.
+  return Astro.redirect(`${base}/admin/account`);
+}
+
+const idGruppo = account.id_gruppo;
+const env = Astro.locals.runtime?.env;
+if (!env) return Astro.redirect(`${base}/login`);
+const db = env.DB as D1Database;
+
+const gruppo = await trovaPerId(db, idGruppo);
+
+if (!gruppo) {
+  // Il gruppo referenziato non esiste più: reindirizziamo alla console
+  // di amministrazione per evitare loop di redirect con /dashboard.
+  return Astro.redirect(`${base}/admin/account`);
+}
+
+// Counts for pending items
+const stmtEventi = db.prepare(`SELECT COUNT(*) as n FROM eventi WHERE id_gruppo_organizzatore = ? AND stato_moderazione = 'in_attesa'`).bind(idGruppo);
+const stmtFotografie = db.prepare(`SELECT COUNT(*) as n FROM fotografie WHERE id_gruppo = ? AND stato_moderazione = 'in_attesa'`).bind(idGruppo);
+const stmtArticoli = db.prepare(`SELECT COUNT(*) as n FROM articoli WHERE id_gruppo = ? AND stato_moderazione = 'in_attesa'`).bind(idGruppo);
+
+const batchResult = await db.batch([stmtEventi, stmtFotografie, stmtArticoli]);
+const resEv = batchResult[0] as { results: { n: number }[] };
+const resFo = batchResult[1] as { results: { n: number }[] };
+const resAr = batchResult[2] as { results: { n: number }[] };
+const countEventi = resEv.results[0]?.n ?? 0;
+const countFotografie = resFo.results[0]?.n ?? 0;
+const countArticoli = resAr.results[0]?.n ?? 0;
+
+const canEdit = account.ruolo === "referente_principale" || account.ruolo === "super_admin" || account.ruolo === "moderatore_gruppo";
+---
+
+<LayoutBase titolo={`Dashboard - ${gruppo.nome}`}>
+  <div class="contenitore" style="padding-block: var(--spazio-20);">
+    <div class="pagina-intestazione" data-anima>
+      <div>
+        <h1 class="titolo-pagina">Dashboard gruppo</h1>
+        <p class="testo-secondario" style="margin-top: var(--spazio-3);">
+          {gruppo.nome} - Stato: <span class="badge-stato">{gruppo.stato}</span>
+        </p>
+      </div>
+      <div class="azioni-header">
+        <a href={`${base}/dashboard`} class="btn btn-spettro btn-piccolo">Dashboard</a>
+        {canEdit && (
+          <a href={`${base}/gruppi/${idGruppo}/modifica`} class="btn btn-secondario btn-piccolo">Modifica gruppo</a>
+        )}
+      </div>
+    </div>
+
+    <div class="dashboard-griglia" data-anima>
+      <section class="card-sezione">
+        <h2>Contenuti in attesa di moderazione</h2>
+        <p class="testo-secondario">I contenuti proposti dai membri del tuo gruppo che richiedono approvazione.</p>
+        
+        <ul class="lista-attesa">
+          <li>
+            <span>Eventi</span>
+            <div class="lista-attesa-azioni">
+              <span class="badge-numero">{countEventi}</span>
+              <a href={`${base}/admin/eventi/in-attesa`} class="link-moderazione">Vai a moderare &rarr;</a>
+            </div>
+          </li>
+          <li>
+            <span>Fotografie</span>
+            <div class="lista-attesa-azioni">
+              <span class="badge-numero">{countFotografie}</span>
+              <a href={`${base}/admin/fotografie/in-attesa`} class="link-moderazione">Vai a moderare &rarr;</a>
+            </div>
+          </li>
+          <li>
+            <span>Articoli</span>
+            <div class="lista-attesa-azioni">
+              <span class="badge-numero">{countArticoli}</span>
+              <a href={`${base}/admin/articoli/in-attesa`} class="link-moderazione">Vai a moderare &rarr;</a>
+            </div>
+          </li>
+        </ul>
+      </section>
+
+      <section class="card-sezione">
+        <h2>Azioni rapide</h2>
+        <p class="testo-secondario">Pubblica nuovi contenuti a nome del gruppo.</p>
+        
+        <div class="grid-azioni">
+          <a href={`${base}/calendario/nuovo`} class="btn-azione-rapida">
+            Nuovo evento
+          </a>
+          <a href={`${base}/galleria/nuova`} class="btn-azione-rapida">
+            Nuova fotografia
+          </a>
+          <a href={`${base}/articoli/nuovo`} class="btn-azione-rapida">
+            Nuovo articolo
+          </a>
+        </div>
+      </section>
+    </div>
+  </div>
+</LayoutBase>
+
+<style>
+  .pagina-intestazione { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--spazio-6); margin-bottom: var(--spazio-10); flex-wrap: wrap; }
+  .azioni-header { display: flex; gap: var(--spazio-2); flex-wrap: wrap; align-items: center; }
+  .btn-piccolo { padding: var(--spazio-2) var(--spazio-4); font-size: var(--font-dimensione-xs); white-space: nowrap; }
+  .badge-stato { display: inline-block; padding: var(--spazio-1) var(--spazio-3); border-radius: var(--raggio-pieno); font-size: var(--font-dimensione-sm); font-weight: var(--font-peso-bold); text-transform: uppercase; border: 1px solid var(--colore-accento); color: var(--colore-accento); }
+  
+  .dashboard-griglia { display: grid; grid-template-columns: 1fr; gap: var(--spazio-8); }
+  @media (min-width: 48rem) { .dashboard-griglia { grid-template-columns: 1fr 1fr; } }
+  
+  .card-sezione { background-color: var(--colore-superficie); border: 1px solid var(--colore-bordo); border-radius: var(--raggio-xl); padding: var(--spazio-8); display: flex; flex-direction: column; gap: var(--spazio-4); }
+  .card-sezione h2 { font-size: var(--font-dimensione-xl); font-weight: var(--font-peso-semibold); }
+  
+  .lista-attesa { list-style: none; padding: 0; margin-top: var(--spazio-4); display: flex; flex-direction: column; gap: var(--spazio-4); }
+  .lista-attesa li { display: flex; justify-content: space-between; align-items: center; padding: var(--spazio-4); background-color: var(--colore-superficie-elevata); border-radius: var(--raggio-md); border: 1px solid var(--colore-bordo-sottile); }
+  .lista-attesa span { font-weight: var(--font-peso-semibold); }
+  .lista-attesa-azioni { display: flex; align-items: center; gap: var(--spazio-4); }
+  .badge-numero { background-color: var(--colore-accento); color: white; padding: var(--spazio-1) var(--spazio-3); border-radius: var(--raggio-pieno); font-size: var(--font-dimensione-xs); font-weight: var(--font-peso-bold); min-width: 2rem; text-align: center; }
+  .link-moderazione { font-size: var(--font-dimensione-sm); color: var(--colore-accento); text-decoration: none; }
+  .link-moderazione:hover { text-decoration: underline; }
+
+  .grid-azioni { display: grid; grid-template-columns: 1fr; gap: var(--spazio-4); margin-top: var(--spazio-4); }
+  .btn-azione-rapida { display: flex; align-items: center; justify-content: center; padding: var(--spazio-4); background-color: var(--colore-superficie-elevata); border: 1px solid var(--colore-bordo); border-radius: var(--raggio-lg); color: var(--colore-testo-primario); font-weight: var(--font-peso-semibold); text-decoration: none; transition: border-color var(--transizione-veloce), background-color var(--transizione-veloce); }
+  .btn-azione-rapida:hover { border-color: var(--colore-accento); background-color: rgba(123, 167, 188, 0.04); color: var(--colore-accento); }
+</style>

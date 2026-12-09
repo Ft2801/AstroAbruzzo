@@ -1,0 +1,64 @@
+---
+/*
+  Pagina /admin/account/nuovo
+  Accessibile solo a super_admin.
+  Form per la creazione di un nuovo account.
+*/
+
+import LayoutBase from "@/layouts/LayoutBase.astro";
+import { requireAuth } from "@/lib/auth";
+import { trovaGruppiApprovati } from "@/lib/db";
+import FormCreaAccount from "@/components/admin/FormCreaAccount.svelte";
+
+requireAuth(Astro.locals, "super_admin");
+
+const base = import.meta.env.BASE_URL === "/" ? "" : import.meta.env.BASE_URL;
+const env = Astro.locals.runtime?.env;
+if (!env) return Astro.redirect(`${base}/login`);
+const db = env.DB as D1Database;
+
+// Pre-carica i gruppi approvati server-side
+const gruppi = await trovaGruppiApprovati(db);
+const gruppiDisponibili = gruppi.map((g) => ({ id: g.id, nome: g.nome }));
+---
+
+<LayoutBase titolo="Crea nuovo account">
+  <div class="contenitore contenitore-stretto" style="padding-block: var(--spazio-20);">
+
+    <div class="pagina-intestazione" data-anima>
+      <div>
+        <h1 class="titolo-pagina">Crea nuovo account</h1>
+        <p class="testo-secondario" style="margin-top: var(--spazio-3);">
+          La password iniziale viene generata automaticamente e inviata
+          via email all'utente.
+        </p>
+      </div>
+      <a href={`${base}/admin/account`} class="btn btn-spettro">Torna alla lista</a>
+    </div>
+
+    <div class="form-card" data-anima>
+      <FormCreaAccount
+        client:load
+        gruppiDisponibili={gruppiDisponibili}
+      />
+    </div>
+  </div>
+</LayoutBase>
+
+<style>
+  .pagina-intestazione {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--spazio-6);
+    margin-bottom: var(--spazio-10);
+    flex-wrap: wrap;
+  }
+
+  .form-card {
+    background-color: var(--colore-superficie);
+    border: 1px solid var(--colore-bordo);
+    border-radius: var(--raggio-xl);
+    padding: var(--spazio-8);
+  }
+</style>

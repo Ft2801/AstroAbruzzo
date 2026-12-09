@@ -1,0 +1,219 @@
+---
+/*
+  Pagina /admin/account/[id]
+  Accessibile solo a super_admin.
+  Dettaglio account con form di modifica ruolo e stato.
+
+  In modalità statica (GitHub Pages) getStaticPaths ritorna un array vuoto:
+  nessuna pagina di dettaglio viene prerenderizzata, ma la build non fallisce.
+  In modalità server (Cloudflare) getStaticPaths è ignorata e la pagina è SSR.
+*/
+export const getStaticPaths = () => [];
+
+import LayoutBase from "@/layouts/LayoutBase.astro";
+import { requireAuth } from "@/lib/auth";
+import {
+  trovaAccountPubblicoPerId,
+  trovaGruppiApprovati,
+  trovaLogPerEntita,
+} from "@/lib/db";
+import FormModificaAccount from "@/components/admin/FormModificaAccount.svelte";
+
+requireAuth(Astro.locals, "super_admin");
+
+const base = import.meta.env.BASE_URL === "/" ? "" : import.meta.env.BASE_URL;
+
+const params = Astro.params as Record<string, string | undefined>;
+const idRaw = params.id;
+const id = idRaw ? parseInt(idRaw, 10) : NaN;
+
+if (isNaN(id) || id <= 0) {
+  return Astro.redirect(`${base}/admin/account`);
+}
+
+const env = Astro.locals.runtime?.env;
+const db = env?.DB as D1Database;
+
+const account = db ? await trovaAccountPubblicoPerId(db, id) : null;
+
+if (!account) {
+  return Astro.redirect(`${base}/admin/account`);
+}
+
+const [gruppi, logModerazione] = db ? await Promise.all([
+  trovaGruppiApprovati(db),
+  trovaLogPerEntita(db, "account", id),
+]) : [[], []];
+
+const gruppiDisponibili = gruppi.map((g) => ({ id: g.id, nome: g.nome }));
+
+// Carica i nomi dei moderatori per il log con una singola query IN(...)
+// invece di una query per ogni moderatore (evita il pattern N+1).
+const idModeratori = [...new Set(logModerazione.map((l) => l.id_moderatore))];
+const nomiModeratori: Record<number, string> = {};
+if (db && idModeratori.length > 0) {
+  const placeholder = idModeratori.map(() => "?").join(", ");
+  const righeModeratori = await db
+    .prepare(`SELECT id, nome, cognome FROM account WHERE id IN (${placeholder})`)
+    .bind(...idModeratori)
+    .all<{ id: number; nome: string; cognome: string }>();
+  for (const riga of righeModeratori.results) {
+    nomiModeratori[riga.id] = `${riga.nome} ${riga.cognome}`;
+  }
+}
+
+const ETICHETTE_RUOLO: Record<string, string> = {
+  super_admin: "Super amministratore",
+  referente_principale: "Referente principale",
+  moderatore_gruppo: "Moderatore gruppo",
+};
+---
+
+<LayoutBase titolo={`Account: ${account.nome} ${account.cognome}`}>
+  <div class="contenitore" style="padding-block: var(--spazio-20);">
+
+    <div class="pagina-intestazione" data-anima>
+      <div>
+        <h1 class="titolo-pagina">{account.nome} {account.cognome}</h1>
+        <p class="testo-secondario" style="margin-top: var(--spazio-3);">
+          {account.email} - {ETICHETTE_RUOLO[account.ruolo] ?? account.ruolo}
+        </p>
+      </div>
+      <a href={`${base}/admin/account`} class="btn btn-spettro">Torna alla lista</a>
+    </div>
+
+    <div class="pagina-griglia">
+      <!-- Form di modifica -->
+      <section class="sezione-card" data-anima>
+        <h2 class="sezione-titolo">Modifica account</h2>
+        <FormModificaAccount
+          client:load
+          account={account}
+          gruppiDisponibili={gruppiDisponibili}
+        />
+      </section>
+
+      <!-- Log moderazione -->
+      {logModerazione.length > 0 && (
+        <section class="sezione-card" data-anima>
+          <h2 class="sezione-titolo">Storico azioni</h2>
+          <ol class="log-lista" role="list">
+            {logModerazione.map((voce) => (
+              <li class="log-voce">
+                <div class="log-voce-intestazione">
+                  <span class="log-azione">
+                    {voce.azione.replace(/_/g, " ")}
+                  </span>
+                  <time class="log-data" datetime={voce.creato_il}>
+                    {new Date(voce.creato_il).toLocaleDateString("it-IT", {
+                      day: "2-digit",
+                      month: "short",
+                      year: "numeric",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
+                  </time>
+                </div>
+                <p class="log-moderatore">
+                  Da: {nomiModeratori[voce.id_moderatore] ?? `Account #${voce.id_moderatore}`}
+                </p>
+                {voce.nota && (
+                  <p class="log-nota">{voce.nota}</p>
+                )}
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
+    </div>
+  </div>
+</LayoutBase>
+
+<style>
+  .pagina-intestazione {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--spazio-6);
+    margin-bottom: var(--spazio-10);
+    flex-wrap: wrap;
+  }
+
+  .pagina-griglia {
+    display: grid;
+    grid-template-columns: 2fr 1fr;
+    gap: var(--spazio-8);
+    align-items: start;
+  }
+
+  @media (max-width: 64rem) {
+    .pagina-griglia {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .sezione-card {
+    background-color: var(--colore-superficie);
+    border: 1px solid var(--colore-bordo);
+    border-radius: var(--raggio-xl);
+    padding: var(--spazio-8);
+  }
+
+  .sezione-titolo {
+    font-size: var(--font-dimensione-lg);
+    font-weight: var(--font-peso-semibold);
+    color: var(--colore-testo-primario);
+    margin-bottom: var(--spazio-6);
+    padding-bottom: var(--spazio-4);
+    border-bottom: 1px solid var(--colore-bordo);
+  }
+
+  /* Log moderazione */
+  .log-lista {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spazio-4);
+  }
+
+  .log-voce {
+    padding: var(--spazio-4);
+    background-color: var(--colore-superficie-elevata);
+    border-radius: var(--raggio-md);
+    border: 1px solid var(--colore-bordo-sottile);
+  }
+
+  .log-voce-intestazione {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--spazio-3);
+    margin-bottom: var(--spazio-2);
+    flex-wrap: wrap;
+  }
+
+  .log-azione {
+    font-size: var(--font-dimensione-sm);
+    font-weight: var(--font-peso-semibold);
+    color: var(--colore-testo-primario);
+    text-transform: capitalize;
+  }
+
+  .log-data {
+    font-size: var(--font-dimensione-xs);
+    color: var(--colore-testo-disabilitato);
+    white-space: nowrap;
+  }
+
+  .log-moderatore {
+    font-size: var(--font-dimensione-xs);
+    color: var(--colore-testo-secondario);
+    margin-bottom: var(--spazio-1);
+  }
+
+  .log-nota {
+    font-size: var(--font-dimensione-sm);
+    color: var(--colore-testo-secondario);
+    font-style: italic;
+    margin-top: var(--spazio-2);
+  }
+</style>

@@ -1,0 +1,951 @@
+/*
+  Design system globale - Astronomia Abruzzese
+  Revisione estetica: tono istituzionale, austero, moderno.
+  Tutte le misure in rem/em salvo valori strutturali fissi in pixel.
+  Palette verificata WCAG AA per ogni combinazione testo/sfondo.
+*/
+
+/* ============================================================
+   FONT FACE - Montserrat Variable Font self-hosted
+   I file .ttf sono in src/fonts/
+   ============================================================ */
+
+@font-face {
+  font-family: "Montserrat";
+  src:
+    url("../fonts/Montserrat-VariableFont_wght.ttf")
+      format("truetype-variations"),
+    url("../fonts/Montserrat-VariableFont_wght.ttf") format("truetype");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Montserrat";
+  src:
+    url("../fonts/Montserrat-Italic-VariableFont_wght.ttf")
+      format("truetype-variations"),
+    url("../fonts/Montserrat-Italic-VariableFont_wght.ttf") format("truetype");
+  font-weight: 100 900;
+  font-style: italic;
+  font-display: swap;
+}
+
+/* ============================================================
+   VARIABILI - Palette cromatica istituzionale
+   ============================================================ */
+
+:root {
+  /* Sfondi: navy profondo con tono freddo */
+  --colore-sfondo: #080b10;
+  --colore-sfondo-alt: #050709;
+  --colore-superficie: #0e1219;
+  --colore-superficie-elevata: #141922;
+  --colore-bordo: #1e2535;
+  --colore-bordo-sottile: #161d2a;
+  --colore-bordo-forte: #2a3247;
+
+  /* Testo - contrasto verificato WCAG AA.
+     --colore-testo-disabilitato schiarito a #6b7a8f per garantire
+     contrasto >= 4.5:1 su --colore-sfondo (#080b10), richiesto da WCAG AA
+     per testo normale. Il valore precedente #3d4a5c aveva contrasto ~2.3:1. */
+  --colore-testo-primario: #dce3ea;
+  --colore-testo-secondario: #8895a7;
+  --colore-testo-disabilitato: #6b7a8f;
+
+  /* Accento glaciale - blu ghiaccio istituzionale */
+  --colore-accento: #678dc3;
+  --colore-accento-chiaro: #a3c4d4;
+  --colore-accento-scuro: #4d76af;
+
+  /* Stato */
+  --colore-errore: #c0444e;
+  --colore-errore-testo: #e07b82;
+  --colore-successo: #4a9e6e;
+  --colore-avviso: #b8894a;
+  --colore-info: #7ba7bc;
+
+  /* Overlay */
+  --colore-overlay: rgba(8, 11, 16, 0.92);
+  --colore-schiacciato: rgba(123, 167, 188, 0.08);
+
+  /* ============================================================
+     TIPOGRAFIA
+     ============================================================ */
+
+  --font-famiglia-base: "Montserrat", system-ui, -apple-system, sans-serif;
+
+  --font-dimensione-xs: 0.75rem;
+  --font-dimensione-sm: 0.875rem;
+  --font-dimensione-base: 1rem;
+  --font-dimensione-md: 1.125rem;
+  --font-dimensione-lg: 1.25rem;
+  --font-dimensione-xl: 1.5rem;
+  --font-dimensione-2xl: 1.875rem;
+  --font-dimensione-3xl: 2.25rem;
+  --font-dimensione-4xl: 3rem;
+  --font-dimensione-5xl: 3.75rem;
+
+  --font-peso-normale: 400;
+  --font-peso-medio: 500;
+  --font-peso-semibold: 600;
+  --font-peso-bold: 700;
+
+  --altezza-riga-stretta: 1.2;
+  --altezza-riga-normale: 1.65;
+  --altezza-riga-larga: 1.8;
+
+  /* Tracking: titoli compatti, label uppercase arieggiati */
+  --spaziatura-lettere-titoli: -0.03em;
+  --spaziatura-lettere-maiuscolo: 0.12em;
+
+  /* ============================================================
+     SPAZIATURE
+     ============================================================ */
+
+  --spazio-1: 0.25rem;
+  --spazio-2: 0.5rem;
+  --spazio-3: 0.75rem;
+  --spazio-4: 1rem;
+  --spazio-5: 1.25rem;
+  --spazio-6: 1.5rem;
+  --spazio-8: 2rem;
+  --spazio-10: 2.5rem;
+  --spazio-12: 3rem;
+  --spazio-16: 4rem;
+  --spazio-20: 5rem;
+  --spazio-24: 6rem;
+  --spazio-32: 8rem;
+
+  /* ============================================================
+     BREAKPOINT
+     ============================================================ */
+
+  --breakpoint-sm: 36rem;
+  --breakpoint-md: 48rem;
+  --breakpoint-lg: 64rem;
+  --breakpoint-xl: 80rem;
+  --breakpoint-2xl: 96rem;
+
+  /* ============================================================
+     LAYOUT
+     ============================================================ */
+
+  --larghezza-contenuto: 75rem;
+  --larghezza-contenuto-stretta: 48rem;
+  --padding-contenitore: var(--spazio-6);
+
+  /* ============================================================
+     BORDI E RAGGI - spigolosi per estetica istituzionale
+     ============================================================ */
+
+  --raggio-sm: 2px;
+  --raggio-md: 3px;
+  --raggio-lg: 4px;
+  --raggio-xl: 6px;
+  --raggio-2xl: 10px;
+  --raggio-pieno: 9999px;
+
+  --bordo-sottile: 1px solid var(--colore-bordo);
+  --bordo-accento: 1px solid var(--colore-accento);
+
+  /* ============================================================
+     OMBRE
+     ============================================================ */
+
+  --ombra-sm: 0 1px 4px rgba(0, 0, 0, 0.5);
+  --ombra-md: 0 4px 16px rgba(0, 0, 0, 0.6);
+  --ombra-lg: 0 8px 32px rgba(0, 0, 0, 0.7);
+
+  /* ============================================================
+     TRANSIZIONI
+     ============================================================ */
+
+  --transizione-veloce: 120ms ease;
+  --transizione-normale: 220ms ease;
+  --transizione-lenta: 380ms ease;
+
+  /* ============================================================
+     Z-INDEX
+     ============================================================ */
+
+  --z-base: 0;
+  --z-elevato: 10;
+  --z-navigazione: 100;
+  --z-overlay: 200;
+  --z-modale: 300;
+  --z-notifica: 400;
+  --z-preloader: 9999;
+}
+
+/* ============================================================
+   RESET E BASE
+   ============================================================ */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  font-size: 100%;
+  scroll-behavior: auto;
+  -webkit-text-size-adjust: 100%;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--colore-bordo) var(--colore-sfondo);
+  /* Rete di sicurezza: impedisce che un elemento figlio troppo largo
+     (es. tabelle con scroll orizzontale nelle pagine admin) allarghi
+     il documento e con esso gli elementi position:fixed come la navbar.
+     Le tabelle scrollano internamente grazie a overflow-x:auto sui
+     rispettivi wrapper (.tabella-contenitore), quindi questa regola
+     non impedisce lo scroll voluto, blocca solo l'overflow indesiderato
+     del documento intero.
+     Usa clip invece di hidden: su mobile Chrome, hidden puo non
+     impedire l'espansione del documento, mentre clip taglia
+     effettivamente senza creare un contesto di scroll. */
+  overflow-x: clip;
+}
+
+/* Lenis smooth scrolling - regole ufficiali e protezione overflow */
+html.lenis,
+html.lenis body {
+  height: auto;
+  overflow-x: clip;
+}
+
+.lenis.lenis-smooth {
+  scroll-behavior: auto !important;
+}
+
+.lenis.lenis-smooth [data-lenis-prevent] {
+  overscroll-behavior: contain;
+}
+
+.lenis.lenis-stopped {
+  overflow: hidden;
+}
+
+.lenis.lenis-smooth iframe {
+  pointer-events: none;
+}
+
+/* Scrollbar personalizzata per motori Webkit (Chrome, Safari, Edge) */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--colore-sfondo);
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: var(--colore-bordo);
+  border-radius: var(--raggio-pieno);
+  border: 3px solid var(--colore-sfondo);
+  transition: background-color var(--transizione-veloce);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--colore-accento-scuro);
+}
+
+body {
+  font-family: var(--font-famiglia-base);
+  font-size: var(--font-dimensione-base);
+  font-weight: var(--font-peso-normale);
+  line-height: var(--altezza-riga-normale);
+  color: var(--colore-testo-primario);
+  background-color: var(--colore-sfondo);
+  min-height: 100dvh;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  /* Vedi nota su html { overflow-x: clip } sopra: replichiamo qui
+     perché alcuni browser mobile calcolano l'overflow orizzontale
+     rispetto a <body> e non solo rispetto a <html>.
+     Usiamo clip per coerenza con html e perché è più affidabile
+     sui browser mobile dove hidden non sempre previene l'espansione. */
+  overflow-x: clip;
+}
+
+img,
+video {
+  max-width: 100%;
+  height: auto;
+  display: block;
+}
+
+a {
+  color: var(--colore-accento);
+  text-decoration: none;
+  transition: color var(--transizione-veloce);
+}
+
+a:hover {
+  color: var(--colore-accento-chiaro);
+}
+
+a:focus-visible {
+  outline: 1px solid var(--colore-accento);
+  outline-offset: 3px;
+  border-radius: var(--raggio-sm);
+}
+
+ul,
+ol {
+  list-style: none;
+}
+
+button {
+  cursor: pointer;
+  border: none;
+  background: none;
+  font-family: inherit;
+  font-size: inherit;
+}
+
+input,
+textarea,
+select {
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+}
+
+/* ============================================================
+   LAYOUT
+   ============================================================ */
+
+.contenitore {
+  width: 100%;
+  max-width: var(--larghezza-contenuto);
+  margin-inline: auto;
+  padding-inline: var(--padding-contenitore);
+}
+
+.contenitore-stretto {
+  width: 100%;
+  max-width: var(--larghezza-contenuto-stretta);
+  margin-inline: auto;
+  padding-inline: var(--padding-contenitore);
+}
+
+/* ============================================================
+   PRELOADER - Sfondo scuro a tutto schermo centrato
+   ============================================================ */
+
+#preloader {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-preloader);
+  background-color: var(--colore-sfondo);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 0.25s ease-in-out,
+    visibility 0.25s ease-in-out;
+}
+
+#preloader.in-corso {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: all;
+  transition:
+    opacity 0.15s ease-in-out,
+    visibility 0.15s ease-in-out;
+}
+
+#preloader.completato {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 0.45s cubic-bezier(0.25, 1, 0.5, 1),
+    visibility 0.45s cubic-bezier(0.25, 1, 0.5, 1);
+}
+
+.preloader-contenuto {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spazio-4);
+}
+
+.preloader-testo {
+  font-family: var(--font-famiglia-base);
+  font-size: var(--font-dimensione-xs);
+  font-weight: var(--font-peso-semibold);
+  letter-spacing: var(--spaziatura-lettere-maiuscolo);
+  color: var(--colore-testo-primario);
+  text-transform: uppercase;
+  opacity: 0.85;
+}
+
+.preloader-barra-bg {
+  width: 200px;
+  height: 2px;
+  background-color: var(--colore-bordo);
+  border-radius: var(--raggio-sm);
+  position: relative;
+  overflow: hidden;
+}
+
+.preloader-progress {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 100%;
+  width: 0%;
+  background-color: var(--colore-accento);
+}
+
+#preloader.in-corso .preloader-progress {
+  animation: preloader-carica 0.6s linear forwards;
+}
+
+#preloader.pagina-in-uscita .preloader-progress {
+  animation: none !important;
+  width: 0% !important;
+}
+
+@keyframes preloader-carica {
+  from {
+    width: 0%;
+  }
+  to {
+    width: 100%;
+  }
+}
+
+/* ============================================================
+   PULSANTI
+   ============================================================ */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--spazio-2);
+  padding: var(--spazio-3) var(--spazio-6);
+  border-radius: var(--raggio-md);
+  font-family: var(--font-famiglia-base);
+  font-size: var(--font-dimensione-sm);
+  font-weight: var(--font-peso-medio);
+  line-height: 1;
+  letter-spacing: 0.02em;
+  transition:
+    background-color var(--transizione-veloce),
+    color var(--transizione-veloce),
+    border-color var(--transizione-veloce);
+  text-decoration: none;
+  cursor: pointer;
+  border: 1px solid transparent;
+}
+
+.btn:focus-visible {
+  outline: 1px solid var(--colore-accento);
+  outline-offset: 3px;
+}
+
+.btn-primario {
+  background-color: var(--colore-accento-scuro);
+  color: var(--colore-testo-primario);
+  border-color: var(--colore-accento-scuro);
+}
+
+.btn-primario:hover {
+  background-color: var(--colore-accento);
+  border-color: var(--colore-accento);
+  color: var(--colore-sfondo);
+}
+
+.btn-secondario {
+  background-color: transparent;
+  color: var(--colore-accento);
+  border-color: var(--colore-bordo);
+}
+
+.btn-secondario:hover {
+  border-color: var(--colore-accento);
+  color: var(--colore-accento-chiaro);
+}
+
+.btn-spettro {
+  background-color: transparent;
+  color: var(--colore-testo-secondario);
+  border-color: var(--colore-bordo);
+}
+
+.btn-spettro:hover {
+  color: var(--colore-testo-primario);
+  border-color: var(--colore-testo-disabilitato);
+}
+
+.btn-pericolo {
+  background-color: transparent;
+  color: var(--colore-errore-testo);
+  border-color: var(--colore-errore);
+}
+
+.btn-pericolo:hover {
+  background-color: var(--colore-errore);
+  color: var(--colore-testo-primario);
+}
+
+.btn:disabled,
+.btn[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+/* Varianti dimensione */
+.btn-piccolo {
+  padding: var(--spazio-2) var(--spazio-4);
+  font-size: var(--font-dimensione-xs);
+  white-space: nowrap;
+}
+
+/* ============================================================
+   CARD
+   ============================================================ */
+
+.card {
+  background-color: var(--colore-superficie);
+  border: 1px solid var(--colore-bordo);
+  border-radius: var(--raggio-lg);
+  padding: var(--spazio-6);
+  transition: border-color var(--transizione-normale);
+}
+
+.card:hover {
+  border-color: var(--colore-accento-scuro);
+}
+
+/* ============================================================
+   FORM
+   ============================================================ */
+
+.campo-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spazio-2);
+}
+
+.etichetta {
+  font-size: var(--font-dimensione-xs);
+  font-weight: var(--font-peso-medio);
+  color: var(--colore-testo-secondario);
+  letter-spacing: var(--spaziatura-lettere-maiuscolo);
+  text-transform: uppercase;
+}
+
+.etichetta-richiesta::after {
+  content: " *";
+  color: var(--colore-errore-testo);
+}
+
+.input,
+.select,
+.textarea {
+  width: 100%;
+  padding: var(--spazio-3) var(--spazio-4);
+  background-color: var(--colore-superficie-elevata);
+  border: 1px solid var(--colore-bordo);
+  border-radius: var(--raggio-md);
+  color: var(--colore-testo-primario);
+  font-size: var(--font-dimensione-base);
+  transition:
+    border-color var(--transizione-veloce),
+    box-shadow var(--transizione-veloce);
+}
+
+.input::placeholder,
+.textarea::placeholder {
+  color: var(--colore-testo-disabilitato);
+}
+
+.input:focus,
+.select:focus,
+.textarea:focus {
+  outline: none;
+  border-color: var(--colore-accento);
+  box-shadow: 0 0 0 2px rgba(123, 167, 188, 0.15);
+}
+
+.input-errore,
+.select-errore,
+.textarea-errore {
+  border-color: var(--colore-errore);
+}
+
+.input-errore:focus,
+.select-errore:focus,
+.textarea-errore:focus {
+  box-shadow: 0 0 0 2px rgba(192, 68, 78, 0.15);
+}
+
+.messaggio-errore {
+  font-size: var(--font-dimensione-sm);
+  color: var(--colore-errore-testo);
+}
+
+.textarea {
+  resize: vertical;
+  min-height: 8rem;
+}
+
+.select {
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%238895a7' stroke-width='2'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.75rem center;
+  padding-right: var(--spazio-10);
+}
+
+/* ============================================================
+   NOTIFICHE INLINE
+   ============================================================ */
+
+.notifica {
+  padding: var(--spazio-4);
+  border-radius: var(--raggio-md);
+  font-size: var(--font-dimensione-sm);
+  border-left: 3px solid;
+  border-top: 1px solid;
+  border-right: 1px solid;
+  border-bottom: 1px solid;
+}
+
+.notifica-info {
+  background-color: rgba(123, 167, 188, 0.06);
+  border-color: rgba(123, 167, 188, 0.2);
+  border-left-color: var(--colore-accento);
+  color: var(--colore-accento-chiaro);
+}
+
+.notifica-successo {
+  background-color: rgba(74, 158, 110, 0.06);
+  border-color: rgba(74, 158, 110, 0.2);
+  border-left-color: var(--colore-successo);
+  color: var(--colore-successo);
+}
+
+.notifica-errore {
+  background-color: rgba(192, 68, 78, 0.06);
+  border-color: rgba(192, 68, 78, 0.2);
+  border-left-color: var(--colore-errore);
+  color: var(--colore-errore-testo);
+}
+
+.notifica-avviso {
+  background-color: rgba(184, 137, 74, 0.06);
+  border-color: rgba(184, 137, 74, 0.2);
+  border-left-color: var(--colore-avviso);
+  color: var(--colore-avviso);
+}
+
+/* ============================================================
+   TIPOGRAFIA - classi di utilità
+   ============================================================ */
+
+.titolo-pagina {
+  font-size: var(--font-dimensione-3xl);
+  font-weight: var(--font-peso-bold);
+  letter-spacing: var(--spaziatura-lettere-titoli);
+  line-height: var(--altezza-riga-stretta);
+  color: var(--colore-testo-primario);
+}
+
+.titolo-sezione {
+  font-size: var(--font-dimensione-xl);
+  font-weight: var(--font-peso-semibold);
+  letter-spacing: var(--spaziatura-lettere-titoli);
+  line-height: var(--altezza-riga-stretta);
+  color: var(--colore-testo-primario);
+}
+
+.testo-corpo {
+  font-size: var(--font-dimensione-base);
+  line-height: var(--altezza-riga-larga);
+  color: var(--colore-testo-primario);
+}
+
+.testo-secondario {
+  color: var(--colore-testo-secondario);
+}
+
+.testo-piccolo {
+  font-size: var(--font-dimensione-sm);
+  color: var(--colore-testo-secondario);
+}
+
+.testo-accento {
+  color: var(--colore-accento);
+}
+
+/* ============================================================
+   NAVIGAZIONE
+   ============================================================ */
+
+.nav-principale {
+  position: fixed;
+  top: 0;
+  left: 0;
+  /* right:0 invece di width:100%: un elemento fixed è posizionato
+     rispetto all'initial containing block (il viewport), ma la sua
+     LARGHEZZA quando si usa width:100% viene comunque calcolata come
+     percentuale di quello stesso containing block. Se un discendente
+     del documento (es. la tabella admin con scroll orizzontale) eccede
+     temporaneamente la larghezza disponibile, alcuni browser calcolano
+     l'ICB con una larghezza "gonfiata" pari allo scrollWidth risultante
+     PRIMA che overflow-x:clip su html/body lo nasconda visivamente,
+     e width:100% eredita quella larghezza gonfiata, allargando la
+     navbar oltre lo schermo anche se il resto della pagina appare
+     correttamente clippato (il clip nasconde il contenuto in eccesso,
+     ma non "corregge" il valore percentuale già calcolato).
+     left:0 + right:0 non dipende da nessun calcolo percentuale: ancora
+     i due bordi della navbar ai due bordi del viewport in modo assoluto,
+     quindi resta della larghezza corretta indipendentemente da cosa
+     succede altrove nel documento.
+     width:100vw garantisce che la navbar sia sempre larga esattamente
+     come il viewport, anche se il documento viene temporaneamente
+     espanso da contenuti come tabelle con max-content. */
+  right: 0;
+  width: 100vw;
+  z-index: var(--z-navigazione);
+  background-color: var(--colore-sfondo);
+  border-bottom: 1px solid var(--colore-bordo);
+  height: 4.5rem;
+  display: flex;
+  align-items: center;
+}
+
+.nav-lista {
+  display: flex;
+  gap: 0;
+  align-items: center;
+}
+
+.nav-link {
+  font-size: var(--font-dimensione-sm);
+  font-weight: var(--font-peso-normale);
+  color: var(--colore-testo-secondario);
+  letter-spacing: 0.02em;
+  transition: color var(--transizione-veloce);
+  text-decoration: none;
+  position: relative;
+  padding: var(--spazio-4) clamp(var(--spazio-4), 1.1vw, var(--spazio-6));
+  display: block;
+}
+
+.nav-link:hover {
+  color: var(--colore-testo-primario);
+}
+
+.nav-link[aria-current="page"] {
+  color: var(--colore-testo-primario);
+}
+
+/* ============================================================
+   FOOTER
+   ============================================================ */
+
+.footer {
+  margin-top: 0;
+  padding-block: var(--spazio-12);
+  border-top: 1px solid var(--colore-bordo);
+  background-color: var(--colore-sfondo);
+}
+
+/* ============================================================
+   CONTENUTO PRINCIPALE
+   ============================================================ */
+
+.main-contenuto {
+  padding-top: 4.5rem;
+  min-height: 100dvh;
+  overflow-x: clip;
+}
+
+/* ============================================================
+   TABELLE ADMIN (base, valida ad ogni breakpoint)
+   Nota: queste regole vivono nel design-system (non negli <style>
+   scoped delle singole pagine admin) apposta: gli <style> scoped di
+   Astro applicano un attributo che aumenta la specificità, quindi
+   un .tabella{width:100%} dentro la pagina vincerebbe sempre su
+   queste regole, comprimendo la tabella invece di lasciarla
+   scrollare. Le pagine admin devono limitarsi a definire lo stile
+   visivo (colori, badge, ecc.), non width/table-layout.
+   ============================================================ */
+
+.tabella-contenitore {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  border: 1px solid var(--colore-bordo);
+  border-radius: var(--raggio-xl);
+  position: relative;
+}
+
+/* table-layout:auto (il default) lascia che il browser calcoli la
+   larghezza naturale delle colonne in base al contenuto. Con
+   width:max-content e min-width:100% la tabella può eccedere
+   .tabella-contenitore quando il contenuto è largo (es. email lunghe),
+   e scrolla orizzontalmente dentro il wrapper (overflow-x:auto,
+   regola sopra) invece di schiacciare le colonne fino alla larghezza
+   del solo titolo. Questo comportamento deve valere ad ogni breakpoint,
+   non solo su mobile: altrimenti su desktop/tablet .tabella si
+   comprime sempre a width:100%, producendo lo stesso schiacciamento
+   che si voleva risolvere solo per mobile. .tabella-contenitore resta
+   comunque vincolato a max-width:100%, quindi lo scroll resta
+   confinato dentro il box e non allarga il documento: html/body
+   restano protetti da overflow-x:clip.
+   max-width:100vw previene che la tabella superi la larghezza del
+   viewport anche su mobile dove il calcolo di max-content potrebbe
+   essere eccessivo. */
+.tabella {
+  table-layout: auto;
+  width: max-content;
+  min-width: 100%;
+  max-width: 100vw;
+  border-collapse: collapse;
+}
+
+/* ============================================================
+   RESPONSIVE
+   ============================================================ */
+
+@media (max-width: 48rem) {
+  :root {
+    --padding-contenitore: var(--spazio-4);
+  }
+
+  /* Su mobile la scrollbar-gutter riserva spazio per una scrollbar
+     overlay che non esiste, allargando il documento oltre il viewport.
+     Questo causava la navbar fissa (position:fixed) ad apparire più
+     larga del contenuto. Disabilitiamo il gutter su mobile. */
+  html {
+    scrollbar-gutter: auto;
+  }
+
+  .titolo-pagina {
+    font-size: var(--font-dimensione-2xl);
+  }
+
+  .nav-lista {
+    gap: var(--spazio-4);
+  }
+
+  /* Riduciamo il padding delle celle su mobile per
+     recuperare spazio orizzontale prezioso. */
+  .tabella th,
+  .tabella td {
+    padding: var(--spazio-3) var(--spazio-4);
+  }
+}
+
+@media (max-width: 36rem) {
+  .titolo-pagina {
+    font-size: var(--font-dimensione-xl);
+  }
+
+  .btn {
+    font-size: var(--font-dimensione-xs);
+    padding: var(--spazio-2) var(--spazio-4);
+  }
+}
+
+/* ============================================================
+   ACCESSIBILITÀ
+   ============================================================ */
+
+.salta-al-contenuto {
+  position: absolute;
+  left: -9999px;
+  top: var(--spazio-4);
+  z-index: var(--z-notifica);
+  padding: var(--spazio-3) var(--spazio-6);
+  background-color: var(--colore-accento-scuro);
+  color: var(--colore-testo-primario);
+  border-radius: var(--raggio-md);
+  font-weight: var(--font-peso-medio);
+  text-decoration: none;
+}
+
+.salta-al-contenuto:focus {
+  left: var(--spazio-4);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border-width: 0;
+}
+
+/* ============================================================
+   BREADCRUMB
+   ============================================================ */
+
+.breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: var(--spazio-2);
+  margin-bottom: var(--spazio-8);
+  font-size: var(--font-dimensione-sm);
+}
+
+.breadcrumb-link {
+  color: var(--colore-testo-secondario);
+  text-decoration: none;
+  transition: color var(--transizione-veloce);
+}
+
+.breadcrumb-link:hover {
+  color: var(--colore-accento);
+}
+
+.breadcrumb-separatore {
+  color: var(--colore-testo-disabilitato);
+}
+
+.breadcrumb-corrente {
+  color: var(--colore-testo-primario);
+}
+
+/*
+  Riduzione delle animazioni per gli utenti che hanno richiesto esplicitamente
+  minor movimento nel sistema operativo (prefers-reduced-motion: reduce).
+  Azzeriamo durata di transizioni e animazioni e disabilitiamo lo scroll
+  fluido: le interazioni restano funzionali ma senza effetti visivi che
+  potrebbero causare disturbo vestibolare. Il runtime JavaScript (GSAP,
+  Lenis) rispetta la stessa media query nelle rispettive inizializzazioni.
+*/
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

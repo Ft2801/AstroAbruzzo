@@ -1,0 +1,513 @@
+---
+/*
+  Pagina /admin/account
+  Accessibile solo a super_admin.
+  Elenco di tutti gli account con stato, ruolo e gruppo associato.
+  Supporta paginazione e ricerca per email o nome/cognome.
+*/
+
+import LayoutBase from "@/layouts/LayoutBase.astro";
+import { requireAuth } from "@/lib/auth";
+import { trovaTuttiGliAccount } from "@/lib/db";
+
+requireAuth(Astro.locals, "super_admin");
+
+const base = import.meta.env.BASE_URL === "/" ? "" : import.meta.env.BASE_URL;
+const env = Astro.locals.runtime?.env;
+if (!env) return Astro.redirect(`${base}/login`);
+const db = env.DB as D1Database;
+
+// Parametri di paginazione e ricerca dalla query string.
+const PER_PAGINA = 50;
+const paginaRaw = parseInt(Astro.url.searchParams.get("pagina") ?? "1", 10);
+const pagina = isNaN(paginaRaw) || paginaRaw < 1 ? 1 : paginaRaw;
+const ricerca = Astro.url.searchParams.get("q")?.trim() ?? "";
+
+const { account, totale } = await trovaTuttiGliAccount(db, {
+  pagina,
+  perPagina: PER_PAGINA,
+  ricerca,
+});
+
+const totalePagine = Math.max(1, Math.ceil(totale / PER_PAGINA));
+
+const ETICHETTE_RUOLO: Record<string, string> = {
+  super_admin: "Super admin",
+  referente_principale: "Referente",
+  moderatore_gruppo: "Moderatore",
+};
+
+const ETICHETTE_STATO: Record<string, string> = {
+  attivo: "Attivo",
+  disattivato: "Disattivato",
+};
+---
+
+<LayoutBase titolo="Gestione account">
+  <div class="contenitore" style="padding-block: var(--spazio-20);">
+
+    <div class="pagina-intestazione" data-anima>
+      <div>
+        <h1 class="titolo-pagina">Gestione account</h1>
+        <p class="testo-secondario" style="margin-top: var(--spazio-3);">
+          {totale} account nel sistema. Pagina {pagina} di {totalePagine}.
+        </p>
+      </div>
+      <div class="pagina-intestazione-azioni">
+        <a href={`${base}/admin/account/nuovo`} class="btn btn-primario btn-piccolo">
+          Crea account
+        </a>
+        <a href={`${base}/admin/metriche`} class="btn btn-secondario btn-piccolo">Dashboard</a>
+        <a href={`${base}/admin/sessioni`} class="btn btn-spettro btn-piccolo">Sessioni</a>
+        <a href={`${base}/dashboard`} class="btn btn-spettro btn-piccolo">Personale</a>
+      </div>
+    </div>
+
+    <section class="pannello-enterprise" data-anima>
+      <div class="pannello-enterprise-intestazione">
+        <h2 class="pannello-enterprise-titolo">Strumenti amministrativi</h2>
+        <p class="pannello-enterprise-descrizione">
+          Funzionalità Enterprise: monitoraggio del sistema, gestione sessioni attive ed export dei contenuti in formato CSV.
+        </p>
+      </div>
+
+      <div class="pannello-enterprise-griglia">
+        <a href={`${base}/admin/metriche`} class="pannello-enterprise-card">
+          <span class="pannello-enterprise-card-titolo">Dashboard</span>
+          <span class="pannello-enterprise-card-descrizione">
+            Conteggi contenuti, account, sessioni e ultimi log di moderazione.
+          </span>
+        </a>
+        <a href={`${base}/admin/sessioni`} class="pannello-enterprise-card">
+          <span class="pannello-enterprise-card-titolo">Sessioni attive</span>
+          <span class="pannello-enterprise-card-descrizione">
+            Elenca e revoca le sessioni autenticate attive.
+          </span>
+        </a>
+      </div>
+
+      <div class="pannello-export">
+        <h3 class="pannello-export-titolo">Export CSV</h3>
+        <p class="pannello-export-descrizione">
+          Scarica i contenuti del database in formato CSV per analisi esterne.
+        </p>
+        <div class="pannello-export-azioni">
+          <a
+            href={`${base}/api/admin/export?tipo=articoli`}
+            class="btn btn-spettro btn-piccolo"
+            download
+          >
+            Export articoli
+          </a>
+          <a
+            href={`${base}/api/admin/export?tipo=eventi`}
+            class="btn btn-spettro btn-piccolo"
+            download
+          >
+            Export eventi
+          </a>
+          <a
+            href={`${base}/api/admin/export?tipo=fotografie`}
+            class="btn btn-spettro btn-piccolo"
+            download
+          >
+            Export fotografie
+          </a>
+          <a
+            href={`${base}/api/admin/export?tipo=gruppi`}
+            class="btn btn-spettro btn-piccolo"
+            download
+          >
+            Export gruppi
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <form class="ricerca-account" method="GET" action={`${base}/admin/account`} data-anima>
+      <input
+        type="search"
+        name="q"
+        value={ricerca}
+        placeholder="Cerca per email, nome o cognome..."
+        class="input ricerca-input"
+        aria-label="Cerca account"
+      />
+      <button type="submit" class="btn btn-secondario">Cerca</button>
+      {ricerca && (
+        <a href={`${base}/admin/account`} class="btn btn-spettro">Reset</a>
+      )}
+    </form>
+
+    <div class="tabella-contenitore" data-anima>
+      <table class="tabella">
+        <thead>
+          <tr>
+            <th scope="col">Nome</th>
+            <th scope="col">Email</th>
+            <th scope="col">Ruolo</th>
+            <th scope="col">Stato</th>
+            <th scope="col">Membro dal</th>
+            <th scope="col">
+              <span class="sr-only">Azioni</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {account.map((acc) => (
+            <tr class={acc.stato === "disattivato" ? "riga-disattivata" : ""}>
+              <td class="cella-nome">
+                <span class="nome-completo">{acc.nome} {acc.cognome}</span>
+              </td>
+              <td class="cella-email">
+                <a href={`mailto:${acc.email}`} class="link-email">
+                  {acc.email}
+                </a>
+              </td>
+              <td>
+                <span class={`badge-ruolo badge-ruolo-${acc.ruolo}`}>
+                  {ETICHETTE_RUOLO[acc.ruolo] ?? acc.ruolo}
+                </span>
+              </td>
+              <td>
+                <span class={`badge-stato badge-stato-${acc.stato}`}>
+                  {ETICHETTE_STATO[acc.stato] ?? acc.stato}
+                </span>
+              </td>
+              <td class="cella-data">
+                {new Date(acc.creato_il).toLocaleDateString("it-IT")}
+              </td>
+              <td class="cella-azione">
+                <a
+                  href={`${base}/admin/account/${acc.id}`}
+                  class="btn btn-spettro btn-piccolo"
+                >
+                  Modifica
+                </a>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+
+      {account.length === 0 && (
+        <div class="tabella-vuota">
+          <p>{ricerca ? "Nessun account trovato per la ricerca." : "Nessun account nel sistema."}</p>
+          {!ricerca && (
+            <a href={`${base}/admin/account/nuovo`} class="btn btn-primario" style="margin-top: var(--spazio-4);">
+              Crea il primo account
+            </a>
+          )}
+        </div>
+      )}
+    </div>
+
+    {totalePagine > 1 && (
+      <nav class="paginazione" aria-label="Paginazione account" data-anima>
+        {pagina > 1 && (
+          <a
+            href={`${base}/admin/account?pagina=${pagina - 1}${ricerca ? `&q=${encodeURIComponent(ricerca)}` : ""}`}
+            class="btn btn-spettro btn-piccolo"
+            rel="prev"
+          >
+            Precedente
+          </a>
+        )}
+        <span class="paginazione-info">Pagina {pagina} di {totalePagine}</span>
+        {pagina < totalePagine && (
+          <a
+            href={`${base}/admin/account?pagina=${pagina + 1}${ricerca ? `&q=${encodeURIComponent(ricerca)}` : ""}`}
+            class="btn btn-spettro btn-piccolo"
+            rel="next"
+          >
+            Successiva
+          </a>
+        )}
+      </nav>
+    )}
+  </div>
+</LayoutBase>
+
+<style>
+  .pagina-intestazione {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--spazio-6);
+    margin-bottom: var(--spazio-10);
+    flex-wrap: wrap;
+  }
+
+  .pagina-intestazione-azioni {
+    display: flex;
+    gap: var(--spazio-2);
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  .btn-piccolo {
+    padding: var(--spazio-2) var(--spazio-4);
+    font-size: var(--font-dimensione-xs);
+    white-space: nowrap;
+  }
+
+  .pannello-enterprise {
+    background-color: var(--colore-superficie);
+    border: 1px solid var(--colore-bordo);
+    border-radius: var(--raggio-xl);
+    padding: var(--spazio-8);
+    margin-bottom: var(--spazio-10);
+    display: flex;
+    flex-direction: column;
+    gap: var(--spazio-6);
+  }
+
+  .pannello-enterprise-intestazione {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spazio-2);
+  }
+
+  .pannello-enterprise-titolo {
+    font-size: var(--font-dimensione-xl);
+    font-weight: var(--font-peso-semibold);
+    color: var(--colore-testo-primario);
+  }
+
+  .pannello-enterprise-descrizione {
+    font-size: var(--font-dimensione-sm);
+    color: var(--colore-testo-secondario);
+  }
+
+  .pannello-enterprise-griglia {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: var(--spazio-4);
+  }
+
+  @media (max-width: 48rem) {
+    .pannello-enterprise-griglia {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .pannello-enterprise-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spazio-2);
+    padding: var(--spazio-5);
+    background-color: var(--colore-superficie-elevata);
+    border: 1px solid var(--colore-bordo);
+    border-radius: var(--raggio-lg);
+    text-decoration: none;
+    color: var(--colore-testo-primario);
+    transition: border-color var(--transizione-veloce), background-color var(--transizione-veloce);
+  }
+
+  .pannello-enterprise-card:hover {
+    border-color: var(--colore-accento);
+    background-color: rgba(123, 167, 188, 0.04);
+  }
+
+  .pannello-enterprise-card-titolo {
+    font-weight: var(--font-peso-semibold);
+    color: var(--colore-accento);
+  }
+
+  .pannello-enterprise-card-descrizione {
+    font-size: var(--font-dimensione-sm);
+    color: var(--colore-testo-secondario);
+  }
+
+  .pannello-export {
+    padding: var(--spazio-5);
+    background-color: var(--colore-superficie-elevata);
+    border: 1px solid var(--colore-bordo-sottile);
+    border-radius: var(--raggio-lg);
+    display: flex;
+    flex-direction: column;
+    gap: var(--spazio-3);
+  }
+
+  .pannello-export-titolo {
+    font-size: var(--font-dimensione-base);
+    font-weight: var(--font-peso-semibold);
+    color: var(--colore-testo-primario);
+  }
+
+  .pannello-export-descrizione {
+    font-size: var(--font-dimensione-sm);
+    color: var(--colore-testo-secondario);
+  }
+
+  .pannello-export-azioni {
+    display: flex;
+    gap: var(--spazio-3);
+    flex-wrap: wrap;
+    margin-top: var(--spazio-2);
+  }
+
+  /* .tabella-contenitore e le regole base di .tabella (width,
+     border-collapse) vivono nel design-system globale: vedi la nota
+     lì per il perché non vanno duplicate/sovrascritte qui. */
+  .tabella {
+    font-size: var(--font-dimensione-sm);
+  }
+
+  .tabella thead {
+    background-color: var(--colore-superficie);
+    border-bottom: 1px solid var(--colore-bordo);
+  }
+
+  .tabella th {
+    padding: var(--spazio-4) var(--spazio-6);
+    text-align: left;
+    font-size: var(--font-dimensione-xs);
+    font-weight: var(--font-peso-semibold);
+    color: var(--colore-testo-secondario);
+    text-transform: uppercase;
+    letter-spacing: var(--spaziatura-lettere-maiuscolo);
+    white-space: nowrap;
+  }
+
+  .tabella tbody tr {
+    border-bottom: 1px solid var(--colore-bordo-sottile);
+    transition: background-color var(--transizione-veloce);
+  }
+
+  .tabella tbody tr:last-child {
+    border-bottom: none;
+  }
+
+  .tabella tbody tr:hover {
+    background-color: var(--colore-superficie);
+  }
+
+  .tabella td {
+    padding: var(--spazio-4) var(--spazio-6);
+    color: var(--colore-testo-primario);
+    vertical-align: middle;
+  }
+
+  .riga-disattivata td {
+    opacity: 0.55;
+  }
+
+  .nome-completo {
+    font-weight: var(--font-peso-medio);
+  }
+
+  .link-email {
+    color: var(--colore-accento);
+    word-break: break-all;
+  }
+
+  .cella-data {
+    color: var(--colore-testo-secondario);
+    white-space: nowrap;
+  }
+
+  .cella-azione {
+    white-space: nowrap;
+  }
+
+  /* Badge ruolo */
+  .badge-ruolo {
+    display: inline-block;
+    padding: var(--spazio-1) var(--spazio-3);
+    border-radius: var(--raggio-pieno);
+    font-size: var(--font-dimensione-xs);
+    font-weight: var(--font-peso-semibold);
+    text-transform: uppercase;
+    letter-spacing: var(--spaziatura-lettere-maiuscolo);
+  }
+
+  .badge-ruolo-super_admin {
+    background-color: rgba(212, 148, 58, 0.15);
+    color: var(--colore-avviso);
+    border: 1px solid rgba(212, 148, 58, 0.3);
+  }
+
+  .badge-ruolo-referente_principale {
+    background-color: rgba(123, 167, 188, 0.06);
+    color: var(--colore-accento);
+    border: 1px solid rgba(123, 167, 188, 0.2);
+  }
+
+  .badge-ruolo-moderatore_gruppo {
+    background-color: rgba(76, 175, 125, 0.1);
+    color: var(--colore-successo);
+    border: 1px solid rgba(76, 175, 125, 0.3);
+  }
+
+  /* Badge stato */
+  .badge-stato {
+    display: inline-block;
+    padding: var(--spazio-1) var(--spazio-3);
+    border-radius: var(--raggio-pieno);
+    font-size: var(--font-dimensione-xs);
+    font-weight: var(--font-peso-semibold);
+  }
+
+  .badge-stato-attivo {
+    background-color: rgba(76, 175, 125, 0.1);
+    color: var(--colore-successo);
+    border: 1px solid rgba(76, 175, 125, 0.3);
+  }
+
+  .badge-stato-disattivato {
+    background-color: rgba(74, 85, 104, 0.2);
+    color: var(--colore-testo-disabilitato);
+    border: 1px solid rgba(74, 85, 104, 0.3);
+  }
+
+  .btn-piccolo {
+    padding: var(--spazio-2) var(--spazio-4);
+    font-size: var(--font-dimensione-xs);
+  }
+
+  .tabella-vuota {
+    padding: var(--spazio-16);
+    text-align: center;
+    color: var(--colore-testo-secondario);
+  }
+
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .ricerca-account {
+    display: flex;
+    gap: var(--spazio-3);
+    margin-bottom: var(--spazio-6);
+    flex-wrap: wrap;
+  }
+
+  .ricerca-input {
+    flex: 1;
+    min-width: 0;
+    max-width: 24rem;
+  }
+
+  .paginazione {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--spazio-4);
+    margin-top: var(--spazio-6);
+    flex-wrap: wrap;
+  }
+
+  .paginazione-info {
+    font-size: var(--font-dimensione-sm);
+    color: var(--colore-testo-secondario);
+  }
+</style>

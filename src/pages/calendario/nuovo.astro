@@ -1,0 +1,79 @@
+---
+/*
+  Pagina /calendario/nuovo
+  Accessibile a tutti gli utenti autenticati.
+  Pre-carica i gruppi disponibili server-side in base al ruolo.
+*/
+
+import LayoutBase from "@/layouts/LayoutBase.astro";
+import { requireAuth, haRuolo } from "@/lib/auth";
+import { trovaGruppiApprovati } from "@/lib/db";
+import FormNuovoEvento from "@/components/FormNuovoEvento.svelte";
+
+const account = requireAuth(Astro.locals);
+const isSuperAdmin = haRuolo(account, "super_admin");
+
+const base = import.meta.env.BASE_URL === "/" ? "" : import.meta.env.BASE_URL;
+const env = Astro.locals.runtime?.env;
+if (!env) return Astro.redirect(`${base}/login`);
+const db = env.DB as D1Database;
+
+// Il super_admin vede tutti i gruppi, gli altri solo il proprio
+let gruppiDisponibili: { id: number; nome: string }[] = [];
+
+if (isSuperAdmin) {
+  const tutti = await trovaGruppiApprovati(db);
+  gruppiDisponibili = tutti.map((g) => ({ id: g.id, nome: g.nome }));
+} else if (account.id_gruppo) {
+  const rigaGruppo = await db
+    .prepare(`SELECT id, nome FROM gruppi WHERE id = ? AND stato = 'approvato'`)
+    .bind(account.id_gruppo)
+    .first<{ id: number; nome: string }>();
+  if (rigaGruppo) {
+    gruppiDisponibili = [rigaGruppo];
+  }
+}
+---
+
+<LayoutBase titolo="Proponi un evento">
+  <div class="contenitore contenitore-stretto" style="padding-block: var(--spazio-20);">
+
+    <div class="pagina-intestazione" data-anima>
+      <div>
+        <h1 class="titolo-pagina">Proponi un evento</h1>
+        <p class="testo-secondario" style="margin-top: var(--spazio-3);">
+          L'evento sarà visibile nel calendario dopo l'approvazione
+          dell'amministratore.
+        </p>
+      </div>
+      <a href={`${base}/calendario`} class="btn btn-spettro">Torna al calendario</a>
+    </div>
+
+    <div class="form-card" data-anima>
+      <FormNuovoEvento
+        client:load
+        gruppiDisponibili={gruppiDisponibili}
+        isSuperAdmin={isSuperAdmin}
+        idGruppoAccount={account.id_gruppo}
+      />
+    </div>
+  </div>
+</LayoutBase>
+
+<style>
+  .pagina-intestazione {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--spazio-6);
+    margin-bottom: var(--spazio-10);
+    flex-wrap: wrap;
+  }
+
+  .form-card {
+    background-color: var(--colore-superficie);
+    border: 1px solid var(--colore-bordo);
+    border-radius: var(--raggio-xl);
+    padding: var(--spazio-8);
+  }
+</style>

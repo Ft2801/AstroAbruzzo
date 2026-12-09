@@ -1,0 +1,536 @@
+---
+import LayoutBase from "@/layouts/LayoutBase.astro";
+import { requireAuth } from "@/lib/auth";
+import {
+  contaGruppiPerStato,
+  contaArticoliPerStato,
+  contaEventiPerStato,
+  contaFotografiePerStato,
+  contaAccountPerRuolo,
+  contaSessioniAttive,
+  contaLogPerTipoEntita,
+} from "@/lib/db";
+
+requireAuth(Astro.locals, "super_admin");
+
+const base = import.meta.env.BASE_URL === "/" ? "" : import.meta.env.BASE_URL;
+
+const env = Astro.locals.runtime?.env;
+if (!env) return Astro.redirect(`${base}/login`);
+const db = env.DB as D1Database;
+
+interface LogModerazione {
+  id: number;
+  id_moderatore: number;
+  tipo_entita: string;
+  id_entita: number;
+  azione: string;
+  nota: string | null;
+  creato_il: string;
+  nome: string;
+  cognome: string;
+}
+
+interface Metriche {
+  contenuti: {
+    gruppi: Record<string, number>;
+    articoli: Record<string, number>;
+    eventi: Record<string, number>;
+    fotografie: Record<string, number>;
+  };
+  account: {
+    per_ruolo: Record<string, number>;
+  };
+  sessioni: {
+    attive: number;
+  };
+  moderazione: {
+    log_per_tipo_entita: Record<string, number>;
+    ultimi_log: LogModerazione[];
+  };
+  timestamp: string;
+}
+
+let metriche: Metriche | null = null;
+let erroreCaricamento = false;
+
+try {
+  const [
+    gruppiPerStato,
+    articoliPerStato,
+    eventiPerStato,
+    fotografiePerStato,
+    accountPerRuolo,
+    sessioniAttive,
+    logPerTipoEntita,
+    ultimiLog,
+  ] = await Promise.all([
+    contaGruppiPerStato(db),
+    contaArticoliPerStato(db),
+    contaEventiPerStato(db),
+    contaFotografiePerStato(db),
+    contaAccountPerRuolo(db),
+    contaSessioniAttive(db),
+    contaLogPerTipoEntita(db),
+    db
+      .prepare(
+        `SELECT l.*, a.nome, a.cognome
+         FROM log_moderazione l
+         JOIN account a ON l.id_moderatore = a.id
+         ORDER BY l.creato_il DESC
+         LIMIT 10`
+      )
+      .all<LogModerazione>(),
+  ]);
+
+  metriche = {
+    contenuti: {
+      gruppi: gruppiPerStato,
+      articoli: articoliPerStato,
+      eventi: eventiPerStato,
+      fotografie: fotografiePerStato,
+    },
+    account: {
+      per_ruolo: accountPerRuolo,
+    },
+    sessioni: {
+      attive: sessioniAttive,
+    },
+    moderazione: {
+      log_per_tipo_entita: logPerTipoEntita,
+      // .all<LogModerazione>() tipizza results direttamente, senza cast
+      // pericolosi `as unknown as`.
+      ultimi_log: ultimiLog.results,
+    },
+    timestamp: new Date().toISOString(),
+  };
+} catch (errore) {
+  console.error("Errore caricamento metriche:", errore);
+  erroreCaricamento = true;
+}
+
+const ETICHETTE_STATO: Record<string, string> = {
+  approvato: "Approvati",
+  in_attesa: "In attesa",
+  rifiutato: "Rifiutati",
+  sospeso: "Sospesi",
+};
+
+const ETICHETTE_RUOLO: Record<string, string> = {
+  super_admin: "Super admin",
+  referente_principale: "Referente principale",
+  moderatore_gruppo: "Moderatore gruppo",
+};
+
+const ETICHETTE_TIPO_ENTITA: Record<string, string> = {
+  gruppo: "Gruppo",
+  articolo: "Articolo",
+  evento: "Evento",
+  fotografia: "Fotografia",
+  account: "Account",
+};
+
+function formattaData(iso: string): string {
+  try {
+    return new Date(iso).toLocaleString("it-IT", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  } catch {
+    return iso;
+  }
+}
+
+function totaleConteggi(conteggi: Record<string, number> | undefined): number {
+  if (!conteggi) return 0;
+  return Object.values(conteggi).reduce((acc, n) => acc + n, 0);
+}
+
+const contenuti = metriche?.contenuti;
+const gruppi = contenuti?.gruppi;
+const articoli = contenuti?.articoli;
+const eventi = contenuti?.eventi;
+const fotografie = contenuti?.fotografie;
+const perRuolo = metriche?.account.per_ruolo;
+const sessioniAttive = metriche?.sessioni.attive ?? 0;
+const logPerTipo = metriche?.moderazione.log_per_tipo_entita;
+const ultimiLog = metriche?.moderazione.ultimi_log ?? [];
+
+---
+
+<LayoutBase titolo="Dashboard amministratore">
+  <div class="contenitore" style="padding-block: var(--spazio-20);">
+
+    <div class="pagina-intestazione" data-anima>
+      <div>
+        <h1 class="titolo-pagina">Dashboard amministratore</h1>
+        <p class="testo-secondario" style="margin-top: var(--spazio-3);">
+          Panoramica dello stato del sistema: contenuti, account, sessioni e moderazione.
+        </p>
+      </div>
+      <div class="pagina-intestazione-azioni">
+        <a href={`${base}/admin/sessioni`} class="btn btn-secondario btn-piccolo">Sessioni</a>
+        <a href={`${base}/admin/account`} class="btn btn-spettro btn-piccolo">Account</a>
+        <a href={`${base}/dashboard`} class="btn btn-spettro btn-piccolo">Personale</a>
+      </div>
+    </div>
+
+    {erroreCaricamento && (
+      <div class="banner-errore" role="alert" data-anima>
+        Impossibile caricare le metriche. Riprova tra qualche istante.
+      </div>
+    )}
+
+    {metriche && (
+      <>
+        <section class="sezione" data-anima>
+          <h2 class="sezione-titolo">Contenuti per stato</h2>
+          <div class="griglia-cards">
+            <article class="card-stat">
+              <h3 class="card-stat-titolo">Gruppi</h3>
+              <p class="card-stat-totale">{totaleConteggi(gruppi)}</p>
+              <ul class="card-stat-lista">
+                {gruppi && Object.entries(gruppi).map(([stato, n]) => (
+                  <li>
+                    <span>{ETICHETTE_STATO[stato] ?? stato}</span>
+                    <span class="card-stat-numero">{n}</span>
+                  </li>
+                ))}
+              </ul>
+            </article>
+
+            <article class="card-stat">
+              <h3 class="card-stat-titolo">Articoli</h3>
+              <p class="card-stat-totale">{totaleConteggi(articoli)}</p>
+              <ul class="card-stat-lista">
+                {articoli && Object.entries(articoli).map(([stato, n]) => (
+                  <li>
+                    <span>{ETICHETTE_STATO[stato] ?? stato}</span>
+                    <span class="card-stat-numero">{n}</span>
+                  </li>
+                ))}
+              </ul>
+            </article>
+
+            <article class="card-stat">
+              <h3 class="card-stat-titolo">Eventi</h3>
+              <p class="card-stat-totale">{totaleConteggi(eventi)}</p>
+              <ul class="card-stat-lista">
+                {eventi && Object.entries(eventi).map(([stato, n]) => (
+                  <li>
+                    <span>{ETICHETTE_STATO[stato] ?? stato}</span>
+                    <span class="card-stat-numero">{n}</span>
+                  </li>
+                ))}
+              </ul>
+            </article>
+
+            <article class="card-stat">
+              <h3 class="card-stat-titolo">Fotografie</h3>
+              <p class="card-stat-totale">{totaleConteggi(fotografie)}</p>
+              <ul class="card-stat-lista">
+                {fotografie && Object.entries(fotografie).map(([stato, n]) => (
+                  <li>
+                    <span>{ETICHETTE_STATO[stato] ?? stato}</span>
+                    <span class="card-stat-numero">{n}</span>
+                  </li>
+                ))}
+              </ul>
+            </article>
+          </div>
+        </section>
+
+        <section class="sezione" data-anima>
+          <h2 class="sezione-titolo">Account e sessioni</h2>
+          <div class="griglia-cards griglia-2">
+            <article class="card-stat">
+              <h3 class="card-stat-titolo">Account per ruolo</h3>
+              <ul class="card-stat-lista">
+                {perRuolo && Object.entries(perRuolo).map(([ruolo, n]) => (
+                  <li>
+                    <span>{ETICHETTE_RUOLO[ruolo] ?? ruolo}</span>
+                    <span class="card-stat-numero">{n}</span>
+                  </li>
+                ))}
+              </ul>
+            </article>
+
+            <article class="card-stat">
+              <h3 class="card-stat-titolo">Sessioni attive</h3>
+              <p class="card-stat-totale">{sessioniAttive}</p>
+              <a href={`${base}/admin/sessioni`} class="btn btn-spettro btn-piccolo">
+                Gestisci sessioni
+              </a>
+            </article>
+          </div>
+        </section>
+
+        <section class="sezione" data-anima>
+          <h2 class="sezione-titolo">Attività di moderazione</h2>
+
+          {logPerTipo && (
+            <div class="card-stat" style="margin-bottom: var(--spazio-6);">
+              <h3 class="card-stat-titolo">Log per tipo entità</h3>
+              <ul class="card-stat-lista">
+                {Object.entries(logPerTipo).map(([tipo, n]) => (
+                  <li>
+                    <span>{ETICHETTE_TIPO_ENTITA[tipo] ?? tipo}</span>
+                    <span class="card-stat-numero">{n}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <div class="tabella-contenitore">
+            <table class="tabella">
+              <thead>
+                <tr>
+                  <th scope="col">Data</th>
+                  <th scope="col">Moderatore</th>
+                  <th scope="col">Entità</th>
+                  <th scope="col">ID</th>
+                  <th scope="col">Azione</th>
+                  <th scope="col">Nota</th>
+                </tr>
+              </thead>
+              <tbody>
+                {ultimiLog.length === 0 && (
+                  <tr>
+                    <td colspan="6" class="tabella-vuota">Nessun log di moderazione registrato.</td>
+                  </tr>
+                )}
+                {ultimiLog.map((log) => (
+                  <tr>
+                    <td class="cella-data">{formattaData(log.creato_il)}</td>
+                    <td>{log.nome} {log.cognome}</td>
+                    <td>
+                      <span class="badge-tipo">{ETICHETTE_TIPO_ENTITA[log.tipo_entita] ?? log.tipo_entita}</span>
+                    </td>
+                    <td class="cella-data">#{log.id_entita}</td>
+                    <td>
+                      <span class="testo-azione">{log.azione.replace(/_/g, " ")}</span>
+                    </td>
+                    <td class="cella-nota">{log.nota ?? "-"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <p class="metriche-timestamp">
+          Ultimo aggiornamento: {formattaData(metriche.timestamp)}
+        </p>
+      </>
+    )}
+  </div>
+</LayoutBase>
+
+<style>
+  .pagina-intestazione {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--spazio-6);
+    margin-bottom: var(--spazio-10);
+    flex-wrap: wrap;
+  }
+
+  .pagina-intestazione-azioni {
+    display: flex;
+    gap: var(--spazio-2);
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  .btn-piccolo {
+    padding: var(--spazio-2) var(--spazio-4);
+    font-size: var(--font-dimensione-xs);
+    white-space: nowrap;
+  }
+
+  .banner-errore {
+    padding: var(--spazio-4) var(--spazio-6);
+    background-color: rgba(224, 82, 82, 0.08);
+    border: 1px solid rgba(224, 82, 82, 0.3);
+    border-radius: var(--raggio-md);
+    color: var(--colore-errore-testo);
+    margin-bottom: var(--spazio-8);
+  }
+
+  .sezione {
+    margin-bottom: var(--spazio-12);
+  }
+
+  .sezione-titolo {
+    font-size: var(--font-dimensione-xl);
+    font-weight: var(--font-peso-semibold);
+    color: var(--colore-testo-primario);
+    margin-bottom: var(--spazio-6);
+  }
+
+  .griglia-cards {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: var(--spazio-5);
+  }
+
+  .griglia-2 {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  @media (max-width: 64rem) {
+    .griglia-cards {
+      grid-template-columns: repeat(2, 1fr);
+    }
+  }
+
+  @media (max-width: 36rem) {
+    .griglia-cards,
+    .griglia-2 {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .card-stat {
+    background-color: var(--colore-superficie);
+    border: 1px solid var(--colore-bordo);
+    border-radius: var(--raggio-xl);
+    padding: var(--spazio-6);
+    display: flex;
+    flex-direction: column;
+    gap: var(--spazio-3);
+  }
+
+  .card-stat-titolo {
+    font-size: var(--font-dimensione-sm);
+    font-weight: var(--font-peso-semibold);
+    color: var(--colore-testo-secondario);
+    text-transform: uppercase;
+    letter-spacing: var(--spaziatura-lettere-maiuscolo);
+  }
+
+  .card-stat-totale {
+    font-size: var(--font-dimensione-3xl);
+    font-weight: var(--font-peso-bold);
+    color: var(--colore-testo-primario);
+    line-height: 1;
+  }
+
+  .card-stat-lista {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--spazio-2);
+  }
+
+  .card-stat-lista li {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: var(--font-dimensione-sm);
+    color: var(--colore-testo-secondario);
+    padding: var(--spazio-1) 0;
+  }
+
+  .card-stat-numero {
+    font-weight: var(--font-peso-semibold);
+    color: var(--colore-testo-primario);
+    background-color: var(--colore-schiacciato);
+    padding: 0 var(--spazio-2);
+    border-radius: var(--raggio-sm);
+    min-width: 2rem;
+    text-align: center;
+  }
+
+  /* .tabella-contenitore e le regole base di .tabella (width,
+     border-collapse) vivono nel design-system globale: vedi la nota
+     lì per il perché non vanno duplicate/sovrascritte qui. */
+  .tabella {
+    font-size: var(--font-dimensione-sm);
+  }
+
+  .tabella thead {
+    background-color: var(--colore-superficie);
+    border-bottom: 1px solid var(--colore-bordo);
+  }
+
+  .tabella th {
+    padding: var(--spazio-4) var(--spazio-6);
+    text-align: left;
+    font-size: var(--font-dimensione-xs);
+    font-weight: var(--font-peso-semibold);
+    color: var(--colore-testo-secondario);
+    text-transform: uppercase;
+    letter-spacing: var(--spaziatura-lettere-maiuscolo);
+    white-space: nowrap;
+  }
+
+  .tabella tbody tr {
+    border-bottom: 1px solid var(--colore-bordo-sottile);
+  }
+
+  .tabella tbody tr:last-child {
+    border-bottom: none;
+  }
+
+  .tabella td {
+    padding: var(--spazio-4) var(--spazio-6);
+    color: var(--colore-testo-primario);
+    vertical-align: middle;
+  }
+
+  .cella-data {
+    color: var(--colore-testo-secondario);
+    white-space: nowrap;
+  }
+
+  .cella-nota {
+    color: var(--colore-testo-secondario);
+    max-width: 22rem;
+  }
+
+  .tabella-vuota {
+    text-align: center;
+    color: var(--colore-testo-secondario);
+    padding: var(--spazio-8);
+  }
+
+  .badge-tipo {
+    display: inline-block;
+    padding: var(--spazio-1) var(--spazio-3);
+    border-radius: var(--raggio-pieno);
+    font-size: var(--font-dimensione-xs);
+    font-weight: var(--font-peso-semibold);
+    background-color: rgba(123, 167, 188, 0.1);
+    color: var(--colore-accento);
+    border: 1px solid rgba(123, 167, 188, 0.2);
+    text-transform: uppercase;
+    letter-spacing: var(--spaziatura-lettere-maiuscolo);
+  }
+
+  .testo-azione {
+    font-size: var(--font-dimensione-sm);
+    color: var(--colore-testo-secondario);
+    text-transform: capitalize;
+  }
+
+  .btn-piccolo {
+    padding: var(--spazio-2) var(--spazio-4);
+    font-size: var(--font-dimensione-xs);
+    align-self: flex-start;
+  }
+
+  .metriche-timestamp {
+    margin-top: var(--spazio-6);
+    font-size: var(--font-dimensione-xs);
+    color: var(--colore-testo-disabilitato);
+    text-align: right;
+  }
+</style>

@@ -1,0 +1,344 @@
+---
+import LayoutBase from "@/layouts/LayoutBase.astro";
+import { requireAuth, haRuolo } from "@/lib/auth";
+import { generaEstratto } from "@/lib/articoli/rendering";
+
+const base = import.meta.env.BASE_URL === "/" ? "" : import.meta.env.BASE_URL;
+
+const account = requireAuth(Astro.locals);
+
+const isSuperAdmin = haRuolo(account, "super_admin");
+const isModeratore = account.ruolo === "moderatore_gruppo" || account.ruolo === "referente_principale";
+
+if (!isSuperAdmin && !isModeratore) {
+  return Astro.redirect(`${base}/dashboard`);
+}
+
+const env = Astro.locals.runtime?.env;
+if (!env) return Astro.redirect(`${base}/login`);
+const db = env.DB as D1Database;
+
+let query: string;
+let parametri: (number | string)[];
+
+if (isSuperAdmin) {
+  query = `
+    SELECT a.*,
+           ac.nome as nome_autore, ac.cognome as cognome_autore,
+           g.nome as nome_gruppo
+    FROM articoli a
+    JOIN account ac ON a.id_autore = ac.id
+    JOIN gruppi g ON a.id_gruppo = g.id
+    WHERE a.stato_moderazione = 'in_attesa'
+    ORDER BY a.creato_il ASC
+  `;
+  parametri = [];
+} else {
+  query = `
+    SELECT a.*,
+           ac.nome as nome_autore, ac.cognome as cognome_autore,
+           g.nome as nome_gruppo
+    FROM articoli a
+    JOIN account ac ON a.id_autore = ac.id
+    JOIN gruppi g ON a.id_gruppo = g.id
+    WHERE a.stato_moderazione = 'in_attesa'
+      AND a.id_gruppo = ?
+    ORDER BY a.creato_il ASC
+  `;
+  parametri = [account.id_gruppo ?? 0];
+}
+
+type ArticoloAdmin = {
+  id: number;
+  titolo: string;
+  corpo: string;
+  creato_il: string;
+  nome_autore: string;
+  cognome_autore: string;
+  nome_gruppo: string;
+};
+
+const risultato = await db
+  .prepare(query)
+  .bind(...parametri)
+  .all<ArticoloAdmin>();
+
+const articoli = risultato.results;
+---
+
+<LayoutBase titolo="Articoli in attesa di moderazione">
+  <div class="contenitore" style="padding-block: var(--spazio-20);">
+
+    <div class="pagina-intestazione" data-anima>
+      <div>
+        <h1 class="titolo-pagina">Articoli in attesa</h1>
+        <p class="testo-secondario" style="margin-top: var(--spazio-3);">
+          {articoli.length === 0
+            ? "Nessun articolo in attesa di moderazione."
+            : `${articoli.length} articolo${articoli.length !== 1 ? "i" : ""} da esaminare.`}
+        </p>
+      </div>
+      <a href={`${base}/dashboard`} class="btn btn-spettro">Dashboard</a>
+    </div>
+
+    {articoli.length > 0 && (
+      <div class="articoli-lista" data-anima>
+        {articoli.map((articolo) => {
+          const estratto = generaEstratto(articolo.corpo, 300);
+          return (
+            <article class="articolo-card-admin" id={`articolo-${articolo.id}`}>
+              <div class="articolo-card-intestazione">
+                <div>
+                  <div class="articolo-card-meta">
+                    <span class="articolo-gruppo-badge">{articolo.nome_gruppo}</span>
+                    <span class="articolo-autore-testo">
+                      {articolo.nome_autore} {articolo.cognome_autore}
+                    </span>
+                    <time class="articolo-data-testo" datetime={articolo.creato_il}>
+                      {new Date(articolo.creato_il).toLocaleDateString("it-IT")}
+                    </time>
+                  </div>
+                  <h2 class="articolo-card-titolo">{articolo.titolo}</h2>
+                </div>
+              </div>
+
+              <div class="articolo-card-estratto">
+                <p>{estratto}</p>
+              </div>
+
+              <div class="articolo-card-azioni">
+                <form
+                  class="form-azione-inline"
+                  data-azione="approva"
+                  data-id={articolo.id}
+                  data-titolo={articolo.titolo}
+                >
+                  <div class="campo-form">
+                    <label class="etichetta" for={`nota-approva-${articolo.id}`}>Nota (opzionale)</label>
+                    <input
+                      id={`nota-approva-${articolo.id}`}
+                      type="text"
+                      class="input"
+                      name="nota"
+                      placeholder="Nota interna sull'approvazione..."
+                    />
+                  </div>
+                  <button type="submit" class="btn btn-primario">Approva</button>
+                </form>
+
+                <form
+                  class="form-azione-inline"
+                  data-azione="rifiuta"
+                  data-id={articolo.id}
+                  data-titolo={articolo.titolo}
+                >
+                  <div class="campo-form">
+                    <label class="etichetta" for={`nota-rifiuta-${articolo.id}`}>Motivazione rifiuto (opzionale)</label>
+                    <input
+                      id={`nota-rifiuta-${articolo.id}`}
+                      type="text"
+                      class="input"
+                      name="nota"
+                      placeholder="Motivazione del rifiuto..."
+                    />
+                  </div>
+                  <button type="submit" class="btn btn-pericolo">Rifiuta</button>
+                </form>
+
+                <div
+                  class="articolo-feedback"
+                  id={`feedback-${articolo.id}`}
+                  role="status"
+                  aria-live="polite"
+                ></div>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+    )}
+  </div>
+</LayoutBase>
+
+<style>
+  .pagina-intestazione {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--spazio-6);
+    margin-bottom: var(--spazio-10);
+    flex-wrap: wrap;
+  }
+
+  .articoli-lista {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spazio-6);
+  }
+
+  .articolo-card-admin {
+    background-color: var(--colore-superficie);
+    border: 1px solid var(--colore-bordo);
+    border-radius: var(--raggio-xl);
+    padding: var(--spazio-8);
+    display: flex;
+    flex-direction: column;
+    gap: var(--spazio-6);
+  }
+
+  .articolo-card-meta {
+    display: flex;
+    align-items: center;
+    gap: var(--spazio-3);
+    margin-bottom: var(--spazio-3);
+    flex-wrap: wrap;
+  }
+
+  .articolo-gruppo-badge {
+    font-size: var(--font-dimensione-xs);
+    font-weight: var(--font-peso-semibold);
+    color: var(--colore-accento);
+    text-transform: uppercase;
+    letter-spacing: var(--spaziatura-lettere-maiuscolo);
+    padding: var(--spazio-1) var(--spazio-2);
+    background-color: var(--colore-schiacciato);
+    border: 1px solid rgba(123, 167, 188, 0.2);
+    border-radius: var(--raggio-sm);
+  }
+
+  .articolo-autore-testo,
+  .articolo-data-testo {
+    font-size: var(--font-dimensione-sm);
+    color: var(--colore-testo-secondario);
+  }
+
+  .articolo-card-titolo {
+    font-size: var(--font-dimensione-xl);
+    font-weight: var(--font-peso-semibold);
+    color: var(--colore-testo-primario);
+  }
+
+  .articolo-card-estratto {
+    padding: var(--spazio-4);
+    background-color: var(--colore-superficie-elevata);
+    border-radius: var(--raggio-md);
+    font-size: var(--font-dimensione-sm);
+    color: var(--colore-testo-secondario);
+    line-height: var(--altezza-riga-larga);
+  }
+
+  .articolo-card-azioni {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--spazio-6);
+    padding-top: var(--spazio-6);
+    border-top: 1px solid var(--colore-bordo);
+  }
+
+  .form-azione-inline {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spazio-3);
+  }
+
+  .articolo-feedback {
+    grid-column: 1 / -1;
+    font-size: var(--font-dimensione-sm);
+  }
+
+  .articolo-feedback:not(:empty) {
+    padding: var(--spazio-3) var(--spazio-4);
+    border-radius: var(--raggio-md);
+    border: 1px solid;
+  }
+
+  .articolo-feedback.ok {
+    background-color: rgba(76, 175, 125, 0.08);
+    border-color: rgba(76, 175, 125, 0.3);
+    color: var(--colore-successo);
+  }
+
+  .articolo-feedback.errore {
+    background-color: rgba(224, 82, 82, 0.08);
+    border-color: rgba(224, 82, 82, 0.3);
+    color: var(--colore-errore-testo);
+  }
+
+  @media (max-width: 48rem) {
+    .articolo-card-azioni {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>
+
+<script>
+  const base = import.meta.env.BASE_URL === "/" ? "" : import.meta.env.BASE_URL;
+
+  document.querySelectorAll<HTMLFormElement>(".form-azione-inline").forEach((form) => {
+    form.addEventListener("submit", async (evento) => {
+      evento.preventDefault();
+
+      const azione = form.dataset["azione"] as "approva" | "rifiuta";
+      const id = form.dataset["id"];
+      const titolo = form.dataset["titolo"] ?? "questo articolo";
+
+      if (!id || !azione) return;
+
+      const btnSubmit = form.querySelector<HTMLButtonElement>("button[type='submit']");
+      const feedbackEl = document.getElementById(`feedback-${id}`);
+
+      if (azione === "rifiuta") {
+        const confermato = window.confirm(
+          `Stai per rifiutare l'articolo "${titolo}". Continuare?`
+        );
+        if (!confermato) return;
+      }
+
+      if (btnSubmit) {
+        btnSubmit.disabled = true;
+        btnSubmit.textContent = "In corso...";
+      }
+
+      const datiForm = new FormData(form);
+      const nota = (datiForm.get("nota") as string | null)?.trim() || null;
+
+      try {
+        const risposta = await fetch(`${base}/api/admin/articoli/${id}/${azione}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ nota }),
+        });
+
+        const dati = await risposta.json() as { errore?: string };
+
+        if (risposta.ok) {
+          const card = document.getElementById(`articolo-${id}`);
+          if (card) {
+            card.style.transition = "opacity 0.3s ease, transform 0.3s ease";
+            card.style.opacity = "0";
+            card.style.transform = "translateY(-8px)";
+            setTimeout(() => card.remove(), 300);
+          }
+        } else {
+          if (feedbackEl) {
+            feedbackEl.textContent = dati.errore ?? "Errore durante l'operazione.";
+            feedbackEl.className = "articolo-feedback errore";
+          }
+          if (btnSubmit) {
+            btnSubmit.disabled = false;
+            btnSubmit.textContent = azione === "approva" ? "Approva" : "Rifiuta";
+          }
+        }
+      } catch {
+        if (feedbackEl) {
+          feedbackEl.textContent = "Errore di rete. Riprova.";
+          feedbackEl.className = "articolo-feedback errore";
+        }
+        if (btnSubmit) {
+          btnSubmit.disabled = false;
+          btnSubmit.textContent = azione === "approva" ? "Approva" : "Rifiuta";
+        }
+      }
+    });
+  });
+</script>

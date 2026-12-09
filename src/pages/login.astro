@@ -1,0 +1,78 @@
+---
+/*
+  Pagina di login.
+  Se l'utente ha già una sessione valida, viene reindirizzato alla dashboard.
+*/
+
+import LayoutBase from "@/layouts/LayoutBase.astro";
+import FormLogin from "@/components/FormLogin.svelte";
+import { normalizzaBaseUrl } from "@/lib/base-url";
+
+const base = normalizzaBaseUrl();
+
+// Se l'utente è già autenticato, reindirizza
+if (Astro.locals.account) {
+  return Astro.redirect(`${base}/dashboard`);
+}
+
+const motivo = Astro.url.searchParams.get("motivo");
+
+const messaggiMotivo: Record<string, string> = {
+  account_disattivato: "Il tuo account è stato disattivato. Contatta l'amministratore.",
+  sessione_scaduta: "La tua sessione è scaduta. Accedi di nuovo.",
+};
+
+const messaggioMotivo = motivo ? (messaggiMotivo[motivo] ?? null) : null;
+---
+
+<LayoutBase titolo="Accedi">
+  <div class="contenitore contenitore-stretto" style="padding-block: var(--spazio-20);">
+    <div class="login-intestazione" data-anima>
+      <h1 class="titolo-pagina">Accedi</h1>
+      <p class="testo-secondario" style="margin-top: var(--spazio-3);">
+        Accedi all'area riservata per gestire i contenuti del tuo gruppo.
+      </p>
+    </div>
+
+    {messaggioMotivo && (
+      <div
+        class="notifica notifica-avviso"
+        role="alert"
+        style="margin-top: var(--spazio-6);"
+      >
+        {messaggioMotivo}
+      </div>
+    )}
+
+    <div class="login-card" data-anima>
+      <FormLogin client:load />
+    </div>
+
+    <p class="login-note">
+      Non hai un account? I nuovi account vengono creati dall'amministratore
+      del sistema. Puoi però
+      <a href={`${base}/gruppi/iscriviti`}>iscrivere il tuo gruppo</a>.
+    </p>
+  </div>
+</LayoutBase>
+
+<style>
+  .login-intestazione {
+    margin-bottom: var(--spazio-8);
+  }
+
+  .login-card {
+    background-color: var(--colore-superficie);
+    border: 1px solid var(--colore-bordo);
+    border-radius: var(--raggio-xl);
+    padding: var(--spazio-8);
+    margin-top: var(--spazio-6);
+  }
+
+  .login-note {
+    margin-top: var(--spazio-8);
+    font-size: var(--font-dimensione-sm);
+    color: var(--colore-testo-secondario);
+    text-align: center;
+  }
+</style>

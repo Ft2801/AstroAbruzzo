@@ -1,0 +1,353 @@
+---
+/*
+  Pagina /articoli/[id]
+  Mostra l'articolo con rendering del corpo (segnaposto espansi in HTML).
+
+  In modalità statica (GitHub Pages) getStaticPaths ritorna un array vuoto:
+  nessuna pagina di dettaglio viene prerenderizzata, ma la build non fallisce.
+  In modalità server (Cloudflare) getStaticPaths è ignorata e la pagina è SSR.
+
+  NOTA: gli import statici sono posizionati qui, prima di getStaticPaths,
+  perché il compilatore di Astro (@astrojs/compiler 2.13.1) genera codice
+  corrotto quando un import statico compare, nel frontmatter, dopo una
+  chiamata a "await import(...)" dinamica contenuta in una funzione.
+  Non spostare questi import dopo la definizione di getStaticPaths.
+*/
+import LayoutBase from "@/layouts/LayoutBase.astro";
+import { trovaArticoloPerId } from "@/lib/db";
+import { rendiCorpoArticolo, generaEstratto } from "@/lib/articoli/rendering";
+import { normalizzaBaseUrl } from "@/lib/base-url";
+
+export async function getStaticPaths() {
+  if (process.env.GITHUB_PAGES !== "true") {
+    return [];
+  }
+  try {
+    const { ottieniDbStatico } = await import("@/lib/db-static");
+    const db = ottieniDbStatico();
+    
+    const query = db.prepare(`
+      SELECT a.*,
+             ac.nome as nome_autore,
+             ac.cognome as cognome_autore,
+             g.nome as nome_gruppo
+      FROM articoli a
+      JOIN account ac ON a.id_autore = ac.id
+      JOIN gruppi g ON a.id_gruppo = g.id
+      WHERE a.stato_moderazione = 'approvato' AND g.stato = 'approvato'
+    `);
+    const rows = query.all() as Record<string, unknown>[];
+    
+    return rows.map((riga) => ({
+      params: { id: String(riga.id) },
+      props: {
+        articolo: {
+          id: riga.id,
+          titolo: riga.titolo,
+          corpo: riga.corpo,
+          id_gruppo: riga.id_gruppo,
+          id_autore: riga.id_autore,
+          stato_moderazione: riga.stato_moderazione,
+          pubblicato_il: riga.pubblicato_il,
+          creato_il: riga.creato_il,
+          aggiornato_il: riga.aggiornato_il,
+        },
+        nomeAutore: `${riga.nome_autore} ${riga.cognome_autore}`,
+        nomeGruppo: riga.nome_gruppo,
+        idGruppo: riga.id_gruppo,
+      },
+    }));
+  } catch (err) {
+    console.error("Errore in getStaticPaths per articoli:", err);
+    return [];
+  }
+}
+
+const base = normalizzaBaseUrl();
+
+const params = Astro.params as Record<string, string | undefined>;
+const idRaw = params.id;
+const id = idRaw ? parseInt(idRaw, 10) : NaN;
+
+if (isNaN(id) || id <= 0) {
+  return Astro.redirect(`${base}/articoli`);
+}
+
+let articolo: any;
+let nomeAutore = "";
+let nomeGruppo: string | null = null;
+let idGruppo: number | null = null;
+
+let redirectUrl: string | null = null;
+
+if (import.meta.env.GITHUB_PAGES === "true") {
+  articolo = Astro.props.articolo;
+  nomeAutore = Astro.props.nomeAutore as string;
+  nomeGruppo = Astro.props.nomeGruppo as string | null;
+  idGruppo = Astro.props.idGruppo as number | null;
+} else {
+  const env = Astro.locals.runtime?.env;
+  const db = env?.DB as D1Database;
+  articolo = db ? await trovaArticoloPerId(db, id) : null;
+
+  if (!articolo || articolo.stato_moderazione !== "approvato") {
+    redirectUrl = `${base}/articoli`;
+  } else {
+    const [rigaAutore, rigaGruppo] = db ? await Promise.all([
+      db
+        .prepare(`SELECT nome, cognome FROM account WHERE id = ?`)
+        .bind(articolo.id_autore)
+        .first<{ nome: string; cognome: string }>(),
+      db
+        .prepare(`SELECT id, nome FROM gruppi WHERE id = ?`)
+        .bind(articolo.id_gruppo)
+        .first<{ id: number; nome: string }>(),
+    ]) : [null, null];
+
+    nomeAutore = rigaAutore
+      ? `${rigaAutore.nome} ${rigaAutore.cognome}`
+      : "Autore sconosciuto";
+
+    nomeGruppo = rigaGruppo?.nome ?? null;
+    idGruppo = rigaGruppo?.id ?? null;
+  }
+}
+
+if (redirectUrl) {
+  return Astro.redirect(redirectUrl);
+}
+
+
+// Rendering del corpo: espande i segnaposto in HTML sicuro
+const corpoHtml = rendiCorpoArticolo(articolo.corpo);
+// Estrazione descrizione: rimuove i segnaposto immagine anche quando la
+// didascalia contiene ] singoli (la regex del rendering ammette ] non
+// seguito da un altro ]). Usiamo generaEstratto che condivide la stessa
+// regex del rendering per garantire coerenza.
+const descrizioneMeta = generaEstratto(articolo.corpo, 160);
+---
+
+<LayoutBase
+  titolo={articolo.titolo}
+  descrizione={descrizioneMeta}
+>
+  <div class="contenitore contenitore-stretto" style="padding-block: var(--spazio-20);">
+
+    <nav class="breadcrumb" aria-label="Posizione nel sito" data-anima>
+      <a href={`${base}/articoli`} class="breadcrumb-link">Articoli</a>
+      <span class="breadcrumb-separatore" aria-hidden="true">/</span>
+      <span class="breadcrumb-corrente" aria-current="page">{articolo.titolo}</span>
+    </nav>
+
+    <article class="articolo-dettaglio" data-anima>
+      <header class="articolo-header">
+        <div class="articolo-header-meta">
+          {nomeGruppo && idGruppo && (
+            <a
+              href={`${base}/articoli?gruppo=${idGruppo}`}
+              class="articolo-gruppo-badge"
+            >
+              {nomeGruppo}
+            </a>
+          )}
+          {articolo.pubblicato_il && (
+            <time
+              class="articolo-header-data"
+              datetime={articolo.pubblicato_il}
+            >
+              {new Date(articolo.pubblicato_il).toLocaleDateString("it-IT", {
+                day: "numeric",
+                month: "long",
+                year: "numeric",
+              })}
+            </time>
+          )}
+        </div>
+
+        <h1 class="titolo-pagina articolo-titolo-principale">
+          {articolo.titolo}
+        </h1>
+
+        <div class="articolo-header-autore">
+          <span class="articolo-autore-nome">
+            {nomeAutore}
+          </span>
+          {nomeGruppo && idGruppo && (
+            <span class="articolo-autore-gruppo">
+              per{" "}
+              <a href={`${base}/gruppi/${idGruppo}`}>{nomeGruppo}</a>
+            </span>
+          )}
+        </div>
+      </header>
+
+      <!-- Corpo articolo con HTML renderizzato server-side -->
+      <div class="articolo-corpo" set:html={corpoHtml}></div>
+
+      <footer class="articolo-footer">
+        <a href={`${base}/articoli`} class="btn btn-spettro">
+          Torna agli articoli
+        </a>
+        {nomeGruppo && idGruppo && (
+          <a
+            href={`${base}/articoli?gruppo=${idGruppo}`}
+            class="btn btn-secondario"
+          >
+            Altri articoli di {nomeGruppo}
+          </a>
+        )}
+      </footer>
+    </article>
+  </div>
+</LayoutBase>
+
+<style>
+  .breadcrumb {
+    display: flex;
+    align-items: center;
+    gap: var(--spazio-2);
+    margin-bottom: var(--spazio-8);
+    font-size: var(--font-dimensione-sm);
+  }
+
+  .breadcrumb-link { color: var(--colore-accento); }
+
+  .breadcrumb-separatore { color: var(--colore-testo-disabilitato); }
+
+  .breadcrumb-corrente {
+    color: var(--colore-testo-secondario);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Articolo */
+  .articolo-dettaglio {
+    background-color: var(--colore-superficie);
+    border: 1px solid var(--colore-bordo);
+    border-radius: var(--raggio-lg);
+    overflow: hidden;
+  }
+
+  .articolo-header {
+    padding: var(--spazio-10) var(--spazio-8);
+    border-bottom: 1px solid var(--colore-bordo);
+  }
+
+  .articolo-header-meta {
+    display: flex;
+    align-items: center;
+    gap: var(--spazio-4);
+    margin-bottom: var(--spazio-4);
+    flex-wrap: wrap;
+  }
+
+  .articolo-gruppo-badge {
+    font-size: var(--font-dimensione-xs);
+    font-weight: var(--font-peso-semibold);
+    color: var(--colore-accento);
+    text-transform: uppercase;
+    letter-spacing: var(--spaziatura-lettere-maiuscolo);
+    text-decoration: none;
+    padding: var(--spazio-1) var(--spazio-3);
+    border: 1px solid rgba(123, 167, 188, 0.2);
+    border-radius: var(--raggio-pieno);
+    background-color: var(--colore-schiacciato);
+    transition: background-color var(--transizione-veloce);
+  }
+
+  .articolo-gruppo-badge:hover {
+    background-color: rgba(123, 167, 188, 0.08);
+  }
+
+  .articolo-header-data {
+    font-size: var(--font-dimensione-sm);
+    color: var(--colore-testo-disabilitato);
+  }
+
+  .articolo-titolo-principale {
+    margin-bottom: var(--spazio-6);
+    line-height: var(--altezza-riga-stretta);
+  }
+
+  .articolo-header-autore {
+    display: flex;
+    align-items: center;
+    gap: var(--spazio-2);
+    font-size: var(--font-dimensione-sm);
+    flex-wrap: wrap;
+  }
+
+  .articolo-autore-nome {
+    font-weight: var(--font-peso-semibold);
+    color: var(--colore-testo-primario);
+  }
+
+  .articolo-autore-gruppo {
+    color: var(--colore-testo-secondario);
+  }
+
+  .articolo-autore-gruppo a {
+    color: var(--colore-accento);
+  }
+
+  /* Corpo articolo */
+  .articolo-corpo {
+    padding: var(--spazio-8);
+  }
+
+  /* Stili per l'HTML generato dal rendering del corpo */
+  .articolo-corpo :global(.articolo-paragrafo) {
+    font-size: var(--font-dimensione-md);
+    line-height: var(--altezza-riga-larga);
+    color: var(--colore-testo-primario);
+    margin-bottom: var(--spazio-6);
+  }
+
+  .articolo-corpo :global(.articolo-paragrafo:last-child) {
+    margin-bottom: 0;
+  }
+
+  .articolo-corpo :global(.articolo-immagine) {
+    margin-block: var(--spazio-8);
+    text-align: center;
+  }
+
+  .articolo-corpo :global(.articolo-immagine img) {
+    max-width: 100%;
+    height: auto;
+    border-radius: var(--raggio-lg);
+    display: block;
+    margin-inline: auto;
+  }
+
+  .articolo-corpo :global(.articolo-immagine-didascalia) {
+    margin-top: var(--spazio-3);
+    font-size: var(--font-dimensione-sm);
+    color: var(--colore-testo-secondario);
+    font-style: italic;
+    line-height: var(--altezza-riga-larga);
+  }
+
+  .articolo-footer {
+    padding: var(--spazio-6) var(--spazio-8);
+    border-top: 1px solid var(--colore-bordo);
+    display: flex;
+    gap: var(--spazio-3);
+    flex-wrap: wrap;
+  }
+
+  @media (max-width: 48rem) {
+    .articolo-header {
+      padding: var(--spazio-8) var(--spazio-6);
+    }
+
+    .articolo-corpo {
+      padding: var(--spazio-6);
+    }
+
+    .articolo-footer {
+      padding: var(--spazio-4) var(--spazio-6);
+    }
+  }
+</style>

@@ -1,0 +1,134 @@
+---
+import { normalizzaBaseUrl } from "@/lib/base-url";
+
+const annoCorrente = new Date().getFullYear();
+const base = normalizzaBaseUrl();
+---
+
+<footer class="footer" role="contentinfo">
+  <div class="contenitore">
+    <div class="footer-griglia">
+      <div class="footer-brand">
+        <p class="footer-titolo">AstroAbruzzo</p>
+        <p class="footer-descrizione">
+          Portale dell'astronomia amatoriale in Abruzzo. Gruppi, eventi,
+          fotografie e articoli dalla comunità astronomica regionale.
+        </p>
+      </div>
+
+      <nav aria-label="Link sezioni principali">
+        <p class="footer-categoria">Sezioni</p>
+        <ul class="footer-lista" role="list">
+          <li><a href={`${base}/gruppi`} class="footer-link">Gruppi astronomici</a></li>
+          <li><a href={`${base}/calendario`} class="footer-link">Calendario eventi</a></li>
+          <li><a href={`${base}/galleria`} class="footer-link">Galleria</a></li>
+          <li><a href={`${base}/articoli`} class="footer-link">Articoli</a></li>
+        </ul>
+      </nav>
+
+      <nav aria-label="Link utili">
+        <p class="footer-categoria">Accesso</p>
+        <ul class="footer-lista" role="list">
+          <li><a href={`${base}/login`} class="footer-link">Accedi</a></li>
+          <li><a href={`${base}/gruppi/iscriviti`} class="footer-link">Iscriviti come gruppo</a></li>
+          <li><a href={`${base}/dashboard`} class="footer-link">Dashboard</a></li>
+        </ul>
+      </nav>
+    </div>
+
+    <div class="footer-bottom">
+      <p class="footer-copyright">
+        &copy; {annoCorrente} AstroAbruzzo. Sviluppato da <a href="https://ft2801.github.io/Portfolio" class="footer-autore" target="_blank" rel="noopener noreferrer">Fabio Tempera</a>.
+      </p>
+    </div>
+  </div>
+</footer>
+
+<style>
+  .footer-griglia {
+    display: grid;
+    grid-template-columns: 2fr 1fr 1fr;
+    gap: var(--spazio-12);
+    margin-bottom: var(--spazio-12);
+  }
+
+  .footer-titolo {
+    font-size: var(--font-dimensione-base);
+    font-weight: var(--font-peso-semibold);
+    color: var(--colore-testo-primario);
+    margin-bottom: var(--spazio-4);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  .footer-descrizione {
+    font-size: var(--font-dimensione-sm);
+    color: var(--colore-testo-secondario);
+    line-height: var(--altezza-riga-larga);
+    max-width: 28rem;
+  }
+
+  .footer-categoria {
+    font-size: var(--font-dimensione-xs);
+    font-weight: var(--font-peso-semibold);
+    color: var(--colore-testo-secondario);
+    letter-spacing: var(--spaziatura-lettere-maiuscolo);
+    text-transform: uppercase;
+    margin-bottom: var(--spazio-4);
+  }
+
+  .footer-lista {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spazio-3);
+  }
+
+  .footer-link {
+    font-size: var(--font-dimensione-sm);
+    color: var(--colore-testo-secondario);
+    transition: color var(--transizione-veloce);
+    text-decoration: none;
+  }
+
+  .footer-link:hover {
+    color: var(--colore-testo-primario);
+  }
+
+  .footer-bottom {
+    padding-top: var(--spazio-8);
+    border-top: 1px solid var(--colore-bordo);
+  }
+
+  .footer-copyright {
+    font-size: var(--font-dimensione-sm);
+    color: var(--colore-testo-secondario);
+  }
+
+  .footer-autore {
+    color: var(--colore-accento);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    transition: color var(--transizione-veloce);
+  }
+
+  .footer-autore:hover {
+    color: var(--colore-accento-chiaro);
+  }
+
+  @media (max-width: 48rem) {
+    .footer-griglia {
+      grid-template-columns: 1fr 1fr;
+      gap: var(--spazio-8);
+    }
+
+    .footer-brand {
+      grid-column: 1 / -1;
+    }
+  }
+
+  @media (max-width: 36rem) {
+    .footer-griglia {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

@@ -1,0 +1,24 @@
+---
+import { normalizzaBaseUrl } from "@/lib/base-url";
+
+const base = normalizzaBaseUrl();
+const destinazione = `${base}/dashboard/gruppo`;
+
+// In SSR (Cloudflare Workers) questo produce un vero 302 lato server.
+// In output statico (GitHub Pages) Astro genera una pagina HTML minimale
+// con <meta http-equiv="refresh">: l'utente vede un documento valido anche
+// senza JavaScript e viene reindirizzato dal meta refresh.
+return Astro.redirect(destinazione);
+---
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta http-equiv="refresh" content={`0; url=${destinazione}`} />
+    <title>Reindirizzamento alla dashboard</title>
+  </head>
+  <body>
+    <p>Reindirizzamento in corso alla <a href={destinazione}>dashboard</a>.</p>
+  </body>
+</html>

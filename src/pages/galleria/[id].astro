@@ -1,0 +1,455 @@
+---
+/*
+  Pagina /galleria/[id]
+  Mostra la fotografia a dimensione piena (limitata al viewport),
+  dati tecnici di acquisizione, autore, gruppo.
+  Se dati_acquisizione_json è assente o vuoto, la sezione tecnica
+  non viene mostrata.
+
+  In modalità statica (GitHub Pages) getStaticPaths ritorna un array vuoto:
+  nessuna pagina di dettaglio viene prerenderizzata, ma la build non fallisce.
+  In modalità server (Cloudflare) getStaticPaths è ignorata e la pagina è SSR.
+
+  NOTA: gli import statici sono posizionati qui, prima di getStaticPaths,
+  perché il compilatore di Astro (@astrojs/compiler 2.13.1) genera codice
+  corrotto quando un import statico compare, nel frontmatter, dopo una
+  chiamata a "await import(...)" dinamica contenuta in una funzione:
+  l'hoisting dell'import statico viene calcolato con un offset errato e
+  la parola "import" viene spezzata a metà nel modulo compilato,
+  causando l'errore esbuild `Unexpected "t"`. Non spostare questi import
+  dopo la definizione di getStaticPaths.
+*/
+import LayoutBase from "@/layouts/LayoutBase.astro";
+import { trovaFotografiaPerId } from "@/lib/db";
+import { parseDatiAcquisizione } from "@/types";
+import { normalizzaBaseUrl } from "@/lib/base-url";
+
+export async function getStaticPaths() {
+  if (process.env.GITHUB_PAGES !== "true") {
+    return [];
+  }
+  try {
+    const { ottieniDbStatico } = await import("@/lib/db-static");
+    const db = ottieniDbStatico();
+    
+    const query = db.prepare(`
+      SELECT f.*,
+             ac.nome as nome_autore,
+             ac.cognome as cognome_autore,
+             g.nome as nome_gruppo
+      FROM fotografie f
+      JOIN account ac ON f.id_autore = ac.id
+      JOIN gruppi g ON f.id_gruppo = g.id
+      WHERE f.stato_moderazione = 'approvato' AND g.stato = 'approvato'
+    `);
+    const rows = query.all() as Record<string, unknown>[];
+    
+    return rows.map((riga) => ({
+      params: { id: String(riga.id) },
+      props: {
+        foto: {
+          id: riga.id,
+          titolo: riga.titolo,
+          didascalia: riga.didascalia,
+          chiave_r2: riga.chiave_r2,
+          dati_acquisizione_json: riga.dati_acquisizione_json,
+          id_gruppo: riga.id_gruppo,
+          id_autore: riga.id_autore,
+          stato_moderazione: riga.stato_moderazione,
+          pubblicata_il: riga.pubblicata_il,
+          creata_il: riga.creata_il,
+          aggiornata_il: riga.aggiornata_il,
+        },
+        nomeAutore: `${riga.nome_autore} ${riga.cognome_autore}`,
+        nomeGruppo: riga.nome_gruppo,
+        idGruppo: riga.id_gruppo,
+      },
+    }));
+  } catch (err) {
+    console.error("Errore in getStaticPaths per galleria:", err);
+    return [];
+  }
+}
+
+const base = normalizzaBaseUrl();
+
+const params = Astro.params as Record<string, string | undefined>;
+const idRaw = params.id;
+const id = idRaw ? parseInt(idRaw, 10) : NaN;
+
+if (isNaN(id) || id <= 0) {
+  return Astro.redirect(`${base}/galleria`);
+}
+
+let foto: any;
+let nomeAutore = "";
+let nomeGruppo: string | null = null;
+let idGruppo: number | null = null;
+
+let redirectUrl: string | null = null;
+
+if (import.meta.env.GITHUB_PAGES === "true") {
+  foto = Astro.props.foto;
+  nomeAutore = Astro.props.nomeAutore as string;
+  nomeGruppo = Astro.props.nomeGruppo as string | null;
+  idGruppo = Astro.props.idGruppo as number | null;
+} else {
+  const env = Astro.locals.runtime?.env;
+  const db = env?.DB as D1Database;
+  foto = db ? await trovaFotografiaPerId(db, id) : null;
+
+  if (!foto || foto.stato_moderazione !== "approvato") {
+    redirectUrl = `${base}/galleria`;
+  } else {
+    const [rigaAutore, rigaGruppo] = db ? await Promise.all([
+      db
+        .prepare(`SELECT nome, cognome FROM account WHERE id = ?`)
+        .bind(foto.id_autore)
+        .first<{ nome: string; cognome: string }>(),
+      db
+        .prepare(`SELECT id, nome FROM gruppi WHERE id = ?`)
+        .bind(foto.id_gruppo)
+        .first<{ id: number; nome: string }>(),
+    ]) : [null, null];
+
+    nomeAutore = rigaAutore
+      ? `${rigaAutore.nome} ${rigaAutore.cognome}`
+      : "Autore sconosciuto";
+
+    nomeGruppo = rigaGruppo?.nome ?? null;
+    idGruppo = rigaGruppo?.id ?? null;
+  }
+}
+
+if (redirectUrl) {
+  return Astro.redirect(redirectUrl);
+}
+
+// Deserializza i dati di acquisizione
+const datiAcquisizione = parseDatiAcquisizione(foto.dati_acquisizione_json);
+
+// Verifica se c'è almeno un dato tecnico da mostrare
+const haDatiTecnici =
+  datiAcquisizione !== null &&
+  Object.values(datiAcquisizione).some(
+    (v) => v !== undefined && v !== null && v !== ""
+  );
+
+function formattaDataRipresa(dataIso: string): string {
+  return new Date(dataIso).toLocaleDateString("it-IT", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+}
+
+---
+
+<LayoutBase
+  titolo={foto.titolo}
+  descrizione={foto.didascalia ?? `Fotografia astronomica di ${nomeAutore}`}
+  immagineOg={foto.chiave_r2.startsWith('/') ? `${base}${foto.chiave_r2}` : `${base}/media/${foto.chiave_r2}`}
+>
+  <div class="contenitore" style="padding-block: var(--spazio-20);">
+
+    <nav class="breadcrumb" aria-label="Posizione nel sito" data-anima>
+      <a href={`${base}/galleria`} class="breadcrumb-link">Galleria</a>
+      <span class="breadcrumb-separatore" aria-hidden="true">/</span>
+      <span class="breadcrumb-corrente" aria-current="page">{foto.titolo}</span>
+    </nav>
+
+    <div class="foto-layout" data-anima>
+
+      <!-- Immagine principale. L'alt è vuoto perché il titolo della foto
+           è già reso come <h1> nel pannello laterale: ripeterlo nell'alt
+           dell'immagine lo farebbe annunciare due volte dagli screen reader.
+           L'immagine è decorativa rispetto al titolo già presente. -->
+      <div class="foto-immagine-area">
+        <figure class="foto-figure">
+          <img
+            src={foto.chiave_r2.startsWith('/') ? `${base}${foto.chiave_r2}` : `${base}/media/${foto.chiave_r2}`}
+            alt=""
+            class="foto-immagine-principale"
+          />
+          {foto.didascalia && (
+            <figcaption class="foto-didascalia">
+              {foto.didascalia}
+            </figcaption>
+          )}
+        </figure>
+      </div>
+
+      <!-- Pannello laterale con informazioni -->
+      <aside class="foto-info-pannello">
+
+        <div class="foto-info-sezione">
+          <h1 class="foto-titolo">{foto.titolo}</h1>
+
+          <dl class="foto-meta">
+            <div class="foto-meta-voce">
+              <dt class="foto-meta-dt">Autore</dt>
+              <dd class="foto-meta-dd">{nomeAutore}</dd>
+            </div>
+
+            {nomeGruppo && idGruppo && (
+              <div class="foto-meta-voce">
+                <dt class="foto-meta-dt">Gruppo</dt>
+                <dd class="foto-meta-dd">
+                  <a href={`${base}/gruppi/${idGruppo}`} class="foto-meta-link">
+                    {nomeGruppo}
+                  </a>
+                </dd>
+              </div>
+            )}
+
+            {foto.pubblicata_il && (
+              <div class="foto-meta-voce">
+                <dt class="foto-meta-dt">Pubblicata il</dt>
+                <dd class="foto-meta-dd">
+                  <time datetime={foto.pubblicata_il}>
+                    {new Date(foto.pubblicata_il).toLocaleDateString("it-IT", {
+                      day: "numeric",
+                      month: "long",
+                      year: "numeric",
+                    })}
+                  </time>
+                </dd>
+              </div>
+            )}
+          </dl>
+        </div>
+
+        <!-- Dati tecnici di acquisizione: mostrati solo se presenti -->
+        {haDatiTecnici && datiAcquisizione && (
+          <div class="foto-info-sezione">
+            <h2 class="foto-sezione-titolo">Dati di acquisizione</h2>
+            <dl class="foto-dati-tecnici">
+              {datiAcquisizione.strumento && (
+                <div class="foto-tecnico-voce">
+                  <dt class="foto-tecnico-dt">Strumento</dt>
+                  <dd class="foto-tecnico-dd">{datiAcquisizione.strumento}</dd>
+                </div>
+              )}
+              {datiAcquisizione.data_ripresa && (
+                <div class="foto-tecnico-voce">
+                  <dt class="foto-tecnico-dt">Data di ripresa</dt>
+                  <dd class="foto-tecnico-dd">
+                    {formattaDataRipresa(datiAcquisizione.data_ripresa)}
+                  </dd>
+                </div>
+              )}
+              {datiAcquisizione.luogo_ripresa && (
+                <div class="foto-tecnico-voce">
+                  <dt class="foto-tecnico-dt">Luogo</dt>
+                  <dd class="foto-tecnico-dd">{datiAcquisizione.luogo_ripresa}</dd>
+                </div>
+              )}
+              {datiAcquisizione.focale && (
+                <div class="foto-tecnico-voce">
+                  <dt class="foto-tecnico-dt">Focale</dt>
+                  <dd class="foto-tecnico-dd">{datiAcquisizione.focale}</dd>
+                </div>
+              )}
+              {datiAcquisizione.tempo_esposizione && (
+                <div class="foto-tecnico-voce">
+                  <dt class="foto-tecnico-dt">Esposizione</dt>
+                  <dd class="foto-tecnico-dd">{datiAcquisizione.tempo_esposizione}</dd>
+                </div>
+              )}
+              {datiAcquisizione.iso && (
+                <div class="foto-tecnico-voce">
+                  <dt class="foto-tecnico-dt">ISO</dt>
+                  <dd class="foto-tecnico-dd">{datiAcquisizione.iso}</dd>
+                </div>
+              )}
+              {datiAcquisizione.numero_scatti !== undefined && datiAcquisizione.numero_scatti !== null && (
+                <div class="foto-tecnico-voce">
+                  <dt class="foto-tecnico-dt">Numero di scatti</dt>
+                  <dd class="foto-tecnico-dd">{datiAcquisizione.numero_scatti}</dd>
+                </div>
+              )}
+              {datiAcquisizione.sensore && (
+                <div class="foto-tecnico-voce">
+                  <dt class="foto-tecnico-dt">Sensore</dt>
+                  <dd class="foto-tecnico-dd">{datiAcquisizione.sensore}</dd>
+                </div>
+              )}
+              {datiAcquisizione.filtri && (
+                <div class="foto-tecnico-voce">
+                  <dt class="foto-tecnico-dt">Filtri</dt>
+                  <dd class="foto-tecnico-dd">{datiAcquisizione.filtri}</dd>
+                </div>
+              )}
+              {datiAcquisizione.elaborazione && (
+                <div class="foto-tecnico-voce">
+                  <dt class="foto-tecnico-dt">Elaborazione</dt>
+                  <dd class="foto-tecnico-dd">{datiAcquisizione.elaborazione}</dd>
+                </div>
+              )}
+            </dl>
+          </div>
+        )}
+
+      </aside>
+    </div>
+  </div>
+</LayoutBase>
+
+<style>
+  .breadcrumb {
+    display: flex;
+    align-items: center;
+    gap: var(--spazio-2);
+    margin-bottom: var(--spazio-8);
+    font-size: var(--font-dimensione-sm);
+  }
+
+  .breadcrumb-link {
+    color: var(--colore-testo-secondario);
+    text-decoration: none;
+    transition: color var(--transizione-veloce);
+  }
+
+  .breadcrumb-link:hover {
+    color: var(--colore-testo-primario);
+  }
+
+  .breadcrumb-separatore {
+    color: var(--colore-bordo-forte);
+  }
+
+  .breadcrumb-corrente {
+    color: var(--colore-testo-primario);
+    font-weight: var(--font-peso-medio);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 15rem;
+  }
+
+  .foto-layout {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--spazio-8);
+  }
+
+  @media (max-width: 64rem) {
+    .foto-layout {
+      flex-direction: column;
+    }
+  }
+
+  .foto-immagine-area {
+    flex: 1;
+    min-width: 0;
+    background-color: var(--colore-sfondo-alt);
+    border-radius: var(--raggio-2xl);
+    overflow: hidden;
+    border: 1px solid var(--colore-bordo);
+  }
+
+  .foto-figure {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+  }
+
+  .foto-immagine-principale {
+    width: 100%;
+    height: auto;
+    max-height: 80vh;
+    object-fit: contain;
+    /* Sfondo scuro per le foto astro: usiamo il token del design system
+       invece di un colore hardcoded per restare coerenti con la palette. */
+    background-color: var(--colore-sfondo-alt);
+  }
+
+  .foto-didascalia {
+    padding: var(--spazio-6);
+    font-size: var(--font-dimensione-base);
+    color: var(--colore-testo-secondario);
+    line-height: var(--altezza-riga-larga);
+    background-color: var(--colore-superficie);
+    border-top: 1px solid var(--colore-bordo);
+  }
+
+  .foto-info-pannello {
+    width: 24rem;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--spazio-6);
+  }
+
+  @media (max-width: 64rem) {
+    .foto-info-pannello {
+      width: 100%;
+    }
+  }
+
+  .foto-info-sezione {
+    background-color: var(--colore-superficie);
+    border: 1px solid var(--colore-bordo);
+    border-radius: var(--raggio-lg);
+    padding: var(--spazio-6);
+  }
+
+  .foto-titolo {
+    font-size: var(--font-dimensione-2xl);
+    font-weight: var(--font-peso-bold);
+    color: var(--colore-testo-primario);
+    margin-bottom: var(--spazio-6);
+    line-height: var(--altezza-riga-stretta);
+  }
+
+  .foto-sezione-titolo {
+    font-size: var(--font-dimensione-lg);
+    font-weight: var(--font-peso-semibold);
+    color: var(--colore-testo-primario);
+    margin-bottom: var(--spazio-4);
+    padding-bottom: var(--spazio-3);
+    border-bottom: 1px solid var(--colore-bordo);
+  }
+
+  /* Elenchi definizioni (dl) */
+  .foto-meta,
+  .foto-dati-tecnici {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spazio-4);
+  }
+
+  .foto-meta-voce,
+  .foto-tecnico-voce {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spazio-1);
+  }
+
+  .foto-meta-dt,
+  .foto-tecnico-dt {
+    font-size: var(--font-dimensione-sm);
+    color: var(--colore-testo-disabilitato);
+    text-transform: uppercase;
+    letter-spacing: var(--spaziatura-lettere-maiuscolo);
+  }
+
+  .foto-meta-dd,
+  .foto-tecnico-dd {
+    font-size: var(--font-dimensione-base);
+    color: var(--colore-testo-primario);
+    margin: 0;
+  }
+
+  .foto-meta-link {
+    color: var(--colore-accento);
+    text-decoration: none;
+    font-weight: var(--font-peso-medio);
+    transition: color var(--transizione-veloce);
+  }
+
+  .foto-meta-link:hover {
+    color: var(--colore-accento-scuro);
+    text-decoration: underline;
+  }
+</style>

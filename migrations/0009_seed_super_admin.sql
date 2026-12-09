@@ -1,0 +1,35 @@
+-- Migrazione 0009: istruzioni per la creazione del primo super_admin
+--
+-- Questa migrazione NON inserisce dati automaticamente.
+-- Il primo account super_admin deve essere creato manualmente con il
+-- seguente comando wrangler, dopo aver generato l'hash della password
+-- con lo script scripts/genera-hash.js:
+--
+--   node scripts/genera-hash.js
+--   (inserisci la password quando richiesto; lo script stampa l'hash)
+--
+-- Poi inserisci il record con:
+--
+--   npx wrangler d1 execute astronomia-abruzzese-db --remote --command \
+--     "INSERT INTO account (nome, cognome, email, hash_password, ruolo, password_cambiata) \
+--      VALUES ('Nome', 'Cognome', 'email@dominio.it', 'HASH_QUI', 'super_admin', 1)"
+--
+-- Nota 1: impostare password_cambiata = 1 per il super_admin iniziale, così
+-- il middleware non forza il cambio password al primo accesso. Il super_admin
+-- iniziale ha già scelto una password sicura tramite scripts/genera-hash.js.
+-- Per gli account creati successivamente dal pannello admin, la password è
+-- generata dal server e password_cambiata parte da 0, forzando il cambio al
+-- primo accesso.
+--
+-- Nota 2: la colonna password_cambiata è aggiunta dalla migrazione 0012.
+-- Se si applicano le migrazioni 0009 e 0012 in sequenza, l'istruzione INSERT
+-- sopra viene eseguita dopo 0012 e la colonna è disponibile. Se si crea
+-- il super_admin prima di 0012 (sconsigliato), la colonna non esiste ancora
+-- e l'INSERT va eseguito senza il campo password_cambiata; la migrazione
+-- 0012 poi imposterà password_cambiata = 1 per tutti gli account esistenti
+-- (vedi UPDATE in 0012).
+--
+-- Nota 3: questo file è una migrazione vuota che serve solo come segnaposto
+-- documentativo. D1 lo applica come migrazione vuota senza effetti.
+
+SELECT 1; -- istruzione noop per rendere il file SQL valido

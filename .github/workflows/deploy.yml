@@ -1,0 +1,81 @@
+# Workflow per il deployment di Astro su GitHub Pages
+# Autore: Fabio Tempera (Ft2801) - Anno: 2026
+
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: true
+
+jobs:
+  build-and-deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout del repository
+        uses: actions/checkout@v4
+
+      - name: Configura Pages
+        uses: actions/configure-pages@v4
+
+      - name: Installa Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Installa le dipendenze
+        run: npm ci
+
+      - name: Applica migrazioni e seed D1 locale
+        run: npx wrangler d1 migrations apply astronomia-abruzzese-db --local
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Astro check
+        run: npm run check
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Test
+        run: npm run test
+
+      - name: Esegui la build statica
+        env:
+          GITHUB_PAGES: "true"
+          AMBIENTE: "sviluppo"
+          SITO_DOMINIO: "https://ft2801.github.io/AstroAbruzzo"
+          TURNSTILE_SITE_KEY: "mock"
+          TURNSTILE_SECRET_KEY: "mock"
+          RESEND_API_KEY: "mock"
+          EMAIL_MITTENTE: "mock"
+          SUPER_ADMIN_EMAIL: "mock"
+        run: npm run build
+
+      - name: Crea .nojekyll
+        run: touch dist/.nojekyll
+
+      - name: Carica l'artifact per Pages
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+      - name: Deploy su GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

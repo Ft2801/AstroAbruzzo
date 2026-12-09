@@ -1,0 +1,27 @@
+name = "astronomia-abruzzese"
+compatibility_date = "2026-01-01"
+compatibility_flags = ["nodejs_compat"]
+pages_build_output_dir = "dist"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "astronomia-abruzzese-db"
+# Sostituire il valore sottostante con l'ID restituito da:
+#   npx wrangler d1 create astronomia-abruzzese-db
+# Il database_id è obbligatorio per il deploy di produzione: senza di esso
+# `wrangler deploy` non riesce a collegare il binding D1 al database reale.
+database_id = "<inserire-id-da-wrangler-d1-create>"
+
+[[r2_buckets]]
+binding = "MEDIA"
+bucket_name = "astronomia-abruzzese-media"
+
+[vars]
+AMBIENTE = "sviluppo"
+SITO_DOMINIO = "https://astroabruzzo.it"
+# CRON_SECRET: imposta questo valore tramite dashboard Cloudflare
+# o tramite `npx wrangler secret put CRON_SECRET` per produzione.
+# Non committare mai il valore reale in questo file.
+
+[triggers]
+crons = ["0 3 * * *"]
